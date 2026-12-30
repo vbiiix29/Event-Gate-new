@@ -2,8 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, Check, CircleDollarSign, Clock3, Search, Ticket,
-  X, Upload, FileSpreadsheet, Download, MessageCircle,
-  ShieldCheck, Share2
+  X, Upload, FileSpreadsheet, Download, MessageCircle, ShieldCheck
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import QRCode from 'qrcode'
@@ -60,13 +59,15 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       active = false
     }
   }, [selected])
-const getStatus = status =>
-  String(status || '').trim().toLowerCase()
+
+  const getStatus = status =>
+    String(status || '').trim().toLowerCase()
+
   const filtered = useMemo(
     () =>
       bookings.filter(
         b =>
-          (tab === 'all' || b.status.toLowerCase().startsWith(tab)) &&
+          (tab === 'all' || getStatus(b.status).startsWith(tab)) &&
           `${b.name} ${b.id} ${b.phone}`
             .toLowerCase()
             .includes(query.toLowerCase())
@@ -364,48 +365,30 @@ const getStatus = status =>
     }
   }
 
-  const shareTicket = async () => {
-    if (!approvedTicket || ticketActionLoading) return
+  const openWhatsAppMessage = () => {
+    if (!approvedTicket) return
 
-    setTicketActionLoading(true)
+    let phone = String(approvedTicket.phone || '').replace(/\D/g, '')
 
-    try {
-      const blob = await createTicketImage(approvedTicket)
-      if (!blob) throw new Error('Unable to create ticket image.')
-
-      const file = new File(
-        [blob],
-        `Ticket-${approvedTicket.ticketId}.png`,
-        { type: 'image/png' }
-      )
-
-      const message =
-        `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
-        `Event: ${eventConfig.eventName}\n` +
-        `Date: ${eventConfig.date}\n` +
-        `Time: ${eventConfig.time}\n` +
-        `Venue: ${eventConfig.venue}\n` +
-        `Package: ${approvedTicket.packageName}\n` +
-        `Booking Reference: ${approvedTicket.bookingReference}\n` +
-        `Ticket ID: ${approvedTicket.ticketId}`
-
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: 'Your event ticket',
-          text: message,
-          files: [file]
-        })
-      } else {
-        await downloadTicket()
-        alert('Ticket downloaded. Attach the image in WhatsApp.')
-      }
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        alert(err.message || 'Unable to share ticket.')
-      }
-    } finally {
-      setTicketActionLoading(false)
+    if (phone.length === 10) {
+      phone = '91' + phone
     }
+
+    const message =
+      `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
+      `Event: ${eventConfig.eventName}\n` +
+      `Date: ${eventConfig.date}\n` +
+      `Time: ${eventConfig.time}\n` +
+      `Venue: ${eventConfig.venue}\n` +
+      `Package: ${approvedTicket.packageName}\n` +
+      `Booking Reference: ${approvedTicket.bookingReference}\n` +
+      `Ticket ID: ${approvedTicket.ticketId}\n\n` +
+      `Please find your event ticket attached.`
+
+    window.open(
+      `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
+      '_blank'
+    )
   }
 
   const handleTicketFile = async file => {
@@ -515,19 +498,19 @@ const getStatus = status =>
   }
 
   const pending = bookings.filter(
-    b => b.status === 'Pending verification'
+    b => getStatus(b.status) === 'pending verification'
   ).length
 
   const approved = bookings.filter(
-    b => b.status === 'Approved'
+    b => getStatus(b.status) === 'approved'
   ).length
 
   const revenue = bookings
-    .filter(b => b.status === 'Approved')
+    .filter(b => getStatus(b.status) === 'approved')
     .reduce((sum, b) => sum + Number(b.amount), 0)
 
   const rejected = bookings.filter(
-    b => b.status === 'Rejected'
+    b => getStatus(b.status) === 'rejected'
   ).length
 
   return (
@@ -597,9 +580,11 @@ const getStatus = status =>
           />
 
           {ticketFile && <p>Selected: <b>{ticketFile.name}</b></p>}
+
           {ticketRows.length > 0 && (
             <p><b>{ticketRows.length}</b> valid rows ready to import.</p>
           )}
+
           {ticketError && <p className="form-error">{ticketError}</p>}
           {ticketMessage && <p>{ticketMessage}</p>}
 
@@ -672,9 +657,9 @@ const getStatus = status =>
                     <td>₹{formatINR(b.amount)}</td>
                     <td>
                       <span className={`status-pill ${
-                        b.status === 'Approved'
+                        getStatus(b.status) === 'approved'
                           ? 'approved'
-                          : b.status === 'Rejected'
+                          : getStatus(b.status) === 'rejected'
                             ? 'rejected'
                             : 'pending'
                       }`}>
@@ -740,6 +725,7 @@ const getStatus = status =>
                 <p>
                   Rejection reason: {selected.rejectionReason || 'Not recorded'}
                 </p>
+
                 {selected.secondaryVerifiedAt ? (
                   <p><ShieldCheck size={16} /> Secondary verification completed.</p>
                 ) : (
@@ -781,7 +767,7 @@ const getStatus = status =>
             {error && <p className="form-error">{error}</p>}
 
             <div className="modal-actions">
-              {selected.status === 'Approved' ? (
+              {getStatus(selected.status) === 'approved' ? (
                 <button
                   className="button button-primary"
                   disabled={ticketActionLoading}
@@ -878,11 +864,10 @@ const getStatus = status =>
 
               <button
                 className="button button-quiet"
-                disabled={ticketActionLoading}
-                onClick={shareTicket}
+                onClick={openWhatsAppMessage}
               >
-                <Share2 size={17} />
-                {ticketActionLoading ? 'Preparing...' : 'Share Ticket'}
+                <MessageCircle size={17} />
+                WhatsApp Message
               </button>
             </div>
 
