@@ -552,7 +552,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     b => getStatus(b.status) === 'rejected'
   ).length
 
-  if (adminTab === 'settings' || adminTab === 'coupons') {
+  if (adminTab === 'settings' || adminTab === 'coupons' || adminTab === 'guards') {
     return (
       <main className="admin-page">
         <button
