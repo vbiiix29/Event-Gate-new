@@ -14,10 +14,10 @@ export const eventConfig = {
 }
 
 export const packages = [
-  { id: 'single', name: 'Single Entry', people: '1 adult', price: 799, description: 'One admission pass' },
-  { id: 'couple', name: 'Couple Entry', people: '2 adults', price: 1499, description: 'A pass for two' },
-  { id: 'family', name: 'Family Package', people: '2 adults + 1 child', price: 1999, description: 'Make it a family night' },
-  { id: 'group', name: 'Group Package', people: '5–10 people', price: 7999, description: 'Bring your whole crew' },
+ { id: 'single', name: 'Single Entry', people: '1 adult', price: 999, description: 'One admission pass' },
+{ id: 'couple', name: 'Couple Entry', people: '2 adults', price: 1499, description: 'A pass for two' },
+{ id: 'family', name: 'Family Package', people: '2 adults + 1 child', price: 2299, description: 'Make it a family night' },
+{ id: 'group', name: 'Group Package', people: '5–10 people', price: 7999, description: 'Bring your crew' },,
 ]
 
 export const formatINR = value => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(value)
