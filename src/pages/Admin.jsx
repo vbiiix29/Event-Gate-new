@@ -81,6 +81,50 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     [bookings, query, tab]
   )
 
+  // Load the ticket already assigned to an approved booking.
+  // This does not allocate or create a new ticket.
+  const loadAssignedTicket = async booking => {
+    if (!booking || ticketActionLoading) return
+
+    setTicketActionLoading(true)
+    setError('')
+
+    try {
+      const { data, error: dbError } = await supabase
+        .from('ticket_inventory')
+        .select('ticket_id, qr_payload')
+        .ilike('booking_reference', booking.id)
+        .maybeSingle()
+
+      if (dbError) throw dbError
+
+      if (!data) {
+        throw new Error(
+          'No assigned ticket was found for this booking reference.'
+        )
+      }
+
+      if (!data.ticket_id || !data.qr_payload) {
+        throw new Error('The assigned ticket is missing QR details.')
+      }
+
+      setApprovedTicket({
+        name: booking.name || '',
+        phone: booking.phone || '',
+        packageName: booking.packageName || '',
+        bookingReference: booking.id,
+        ticketId: data.ticket_id,
+        qrPayload: data.qr_payload
+      })
+
+      setSelected(null)
+    } catch (err) {
+      setError(err.message || 'Unable to load assigned ticket.')
+    } finally {
+      setTicketActionLoading(false)
+    }
+  }
+
   const updateStatus = async (id, status) => {
     setSaving(true)
     setError('')
@@ -231,7 +275,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       link.download = `Ticket-${approvedTicket.ticketId}.png`
       link.click()
 
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (err) {
       alert(err.message || 'Ticket download failed.')
     } finally {
@@ -616,7 +660,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
               <button
                 className="icon-button"
-                disabled={saving}
+                disabled={saving || ticketActionLoading}
                 onClick={() => setSelected(null)}
               >
                 <X />
@@ -666,21 +710,34 @@ export default function Admin({ bookings, setBookings, onLogout }) {
             {error && <p className="form-error">{error}</p>}
 
             <div className="modal-actions">
-              <button
-                className="button button-danger"
-                disabled={saving}
-                onClick={() => updateStatus(selected.id, 'Rejected')}
-              >
-                {saving ? 'Saving...' : 'Reject booking'}
-              </button>
+              {selected.status === 'Approved' ? (
+                <button
+                  className="button button-primary"
+                  disabled={ticketActionLoading}
+                  onClick={() => loadAssignedTicket(selected)}
+                >
+                  <Ticket size={17} />
+                  {ticketActionLoading ? 'Loading ticket...' : 'Load Assigned Ticket'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="button button-danger"
+                    disabled={saving || ticketActionLoading}
+                    onClick={() => updateStatus(selected.id, 'Rejected')}
+                  >
+                    {saving ? 'Saving...' : 'Reject booking'}
+                  </button>
 
-              <button
-                className="button button-primary"
-                disabled={saving}
-                onClick={() => updateStatus(selected.id, 'Approved')}
-              >
-                {saving ? 'Saving...' : 'Approve booking'}
-              </button>
+                  <button
+                    className="button button-primary"
+                    disabled={saving || ticketActionLoading}
+                    onClick={() => updateStatus(selected.id, 'Approved')}
+                  >
+                    {saving ? 'Saving...' : 'Approve booking'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
