@@ -9,10 +9,13 @@ import {
   Ticket,
   X,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Download,
+  MessageCircle
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { formatINR } from '../data/event'
+import QRCode from 'qrcode'
+import { formatINR, eventConfig } from '../data/event'
 import { supabase } from '../supabase'
 
 export default function Admin({ bookings, setBookings, onLogout }) {
@@ -30,6 +33,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [ticketError, setTicketError] = useState('')
   const [ticketMessage, setTicketMessage] = useState('')
   const [ticketLoading, setTicketLoading] = useState(false)
+  const [approvedTicket, setApprovedTicket] = useState(null)
+  const [ticketActionLoading, setTicketActionLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -79,9 +84,12 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const updateStatus = async (id, status) => {
     setSaving(true)
     setError('')
+    setApprovedTicket(null)
 
     try {
       if (status === 'Approved') {
+        const booking = bookings.find(b => b.id === id)
+
         const { data, error: dbError } = await supabase.rpc(
           'admin_approve_booking_with_ticket',
           { p_reference: id }
@@ -89,8 +97,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
         if (dbError) throw dbError
 
-        if (!data?.ticket_id) {
-          throw new Error('No physical ticket was returned.')
+        if (!data?.ticket_id || !data?.qr_payload) {
+          throw new Error('Ticket details were not returned.')
         }
 
         setBookings(old =>
@@ -99,11 +107,16 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           )
         )
 
-        setSelected(null)
+        setApprovedTicket({
+          name: booking?.name || '',
+          phone: booking?.phone || '',
+          packageName: booking?.packageName || '',
+          bookingReference: id,
+          ticketId: data.ticket_id,
+          qrPayload: data.qr_payload
+        })
 
-        alert(
-          `Booking approved successfully!\nTicket ID: ${data.ticket_id}`
-        )
+        setSelected(null)
       } else {
         const { error: dbError } = await supabase
           .from('bookings')
@@ -123,6 +136,132 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     } finally {
       setSaving(false)
     }
+  }
+
+  const createTicketImage = async ticket => {
+    const qrImage = await QRCode.toDataURL(ticket.qrPayload, {
+      width: 420,
+      margin: 2,
+      errorCorrectionLevel: 'M'
+    })
+
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 1500
+
+    const ctx = canvas.getContext('2d')
+
+    ctx.fillStyle = '#101827'
+    ctx.fillRect(0, 0, 1200, 1500)
+
+    ctx.fillStyle = eventConfig.accent || '#70e1ff'
+    ctx.fillRect(0, 0, 1200, 18)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+
+    ctx.font = 'bold 42px Arial'
+    ctx.fillText(eventConfig.brandName, 600, 100)
+
+    ctx.font = 'bold 64px Arial'
+    ctx.fillText(eventConfig.eventName, 600, 205, 1080)
+
+    ctx.font = '30px Arial'
+    ctx.fillStyle = '#b9c6d8'
+    ctx.fillText(eventConfig.date, 600, 275)
+    ctx.fillText(eventConfig.time, 600, 325)
+
+    ctx.font = '28px Arial'
+    ctx.fillText(eventConfig.venue, 600, 380, 1080)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(75, 440, 1050, 2)
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#b9c6d8'
+    ctx.font = '26px Arial'
+    ctx.fillText('CUSTOMER', 110, 515)
+    ctx.fillText('PACKAGE', 110, 635)
+    ctx.fillText('BOOKING REFERENCE', 110, 755)
+    ctx.fillText('PHYSICAL TICKET ID', 110, 875)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 42px Arial'
+    ctx.fillText(ticket.name, 110, 570, 980)
+    ctx.fillText(ticket.packageName, 110, 690, 980)
+    ctx.fillText(ticket.bookingReference, 110, 810, 980)
+    ctx.fillText(ticket.ticketId, 110, 930, 980)
+
+    const qr = new Image()
+
+    await new Promise((resolve, reject) => {
+      qr.onload = resolve
+      qr.onerror = reject
+      qr.src = qrImage
+    })
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(370, 990, 460, 460)
+    ctx.drawImage(qr, 390, 1010, 420, 420)
+
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#b9c6d8'
+    ctx.font = '24px Arial'
+    ctx.fillText('Present this ticket QR at the entry gate', 600, 1470)
+
+    return new Promise(resolve => {
+      canvas.toBlob(resolve, 'image/png')
+    })
+  }
+
+  const downloadTicket = async () => {
+    if (!approvedTicket || ticketActionLoading) return
+
+    setTicketActionLoading(true)
+
+    try {
+      const blob = await createTicketImage(approvedTicket)
+
+      if (!blob) throw new Error('Unable to create ticket image.')
+
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+
+      link.href = url
+      link.download = `Ticket-${approvedTicket.ticketId}.png`
+      link.click()
+
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err.message || 'Ticket download failed.')
+    } finally {
+      setTicketActionLoading(false)
+    }
+  }
+
+  const shareTicket = () => {
+    if (!approvedTicket) return
+
+    let phone = String(approvedTicket.phone || '').replace(/\D/g, '')
+
+    if (phone.length === 10) phone = '91' + phone
+
+    const message =
+      `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
+      `Event: ${eventConfig.eventName}\n` +
+      `Date: ${eventConfig.date}\n` +
+      `Time: ${eventConfig.time}\n` +
+      `Venue: ${eventConfig.venue}\n` +
+      `Package: ${approvedTicket.packageName}\n` +
+      `Booking Reference: ${approvedTicket.bookingReference}\n` +
+      `Ticket ID: ${approvedTicket.ticketId}\n\n` +
+      `Please present your ticket QR at the entry gate. Thank you!`
+
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`
+
+    window.open(url, '_blank')
   }
 
   const handleTicketFile = async file => {
@@ -266,6 +405,42 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       </div>
 
       {error && <p className="form-error">{error}</p>}
+
+      {approvedTicket && (
+        <section className="admin-table-card">
+          <h2><Check size={20} /> Booking confirmed</h2>
+          <p>
+            Ticket <b>{approvedTicket.ticketId}</b> has been assigned to{' '}
+            <b>{approvedTicket.name}</b>.
+          </p>
+
+          <div className="modal-actions">
+            <button
+              className="button button-primary"
+              disabled={ticketActionLoading}
+              onClick={downloadTicket}
+            >
+              <Download size={17} />
+              {ticketActionLoading ? 'Creating ticket...' : 'Download Ticket'}
+            </button>
+
+            <button
+              className="button button-quiet"
+              onClick={shareTicket}
+            >
+              <MessageCircle size={17} />
+              WhatsApp Confirmation
+            </button>
+          </div>
+
+          <button
+            className="button button-quiet"
+            onClick={() => setApprovedTicket(null)}
+          >
+            Close
+          </button>
+        </section>
+      )}
 
       <div className="metric-grid">
         <div className="metric-card">
@@ -513,4 +688,3 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     </main>
   )
 }
-
