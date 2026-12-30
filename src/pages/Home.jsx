@@ -1,16 +1,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowRight,
-  CalendarDays,
-  CheckCircle2,
-  Clock3,
-  MapPin,
-  ShieldCheck,
-  Ticket,
-  Users,
-  Tag,
-  X
+  ArrowRight, CalendarDays, CheckCircle2, Clock3, MapPin,
+  ShieldCheck, Ticket, Users, Tag, X, RefreshCw
 } from 'lucide-react'
 
 import {
@@ -49,8 +41,11 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [couponInput, setCouponInput] = useState('')
   const [coupon, setCoupon] = useState(null)
   const [couponLoading, setCouponLoading] = useState(false)
+  const [availableCoupons, setAvailableCoupons] = useState([])
+  const [loadingCoupons, setLoadingCoupons] = useState(false)
+  const [couponListError, setCouponListError] = useState('')
 
-  // Load published settings using the secure public RPC.
+  // Load public event settings.
   useEffect(() => {
     let active = true
 
@@ -120,6 +115,62 @@ export default function Home({ bookings, setBookings, setPage }) {
     setCouponInput('')
   }
 
+  // Load coupons eligible for the selected package and customer.
+  useEffect(() => {
+    let active = true
+
+    const loadAvailableCoupons = async () => {
+      if (
+        step !== 'payment' ||
+        !chosen ||
+        liveConfig.showCouponCode === false
+      ) {
+        setAvailableCoupons([])
+        return
+      }
+
+      setLoadingCoupons(true)
+      setCouponListError('')
+
+      try {
+        const { data, error: listError } = await supabase.rpc(
+          'get_available_event_coupons',
+          {
+            p_package_id: chosen.id,
+            p_group_size: chosen.id === 'group' ? groupSize : null,
+            p_phone: customer.phone || null
+          }
+        )
+
+        if (listError) throw listError
+
+        if (active) {
+          setAvailableCoupons(Array.isArray(data) ? data : [])
+        }
+      } catch (err) {
+        console.error('Unable to load available coupons:', err)
+        if (active) {
+          setAvailableCoupons([])
+          setCouponListError('Unable to load available coupons. You can still enter a code manually.')
+        }
+      } finally {
+        if (active) setLoadingCoupons(false)
+      }
+    }
+
+    loadAvailableCoupons()
+
+    return () => {
+      active = false
+    }
+  }, [
+    step,
+    chosen?.id,
+    groupSize,
+    customer.phone,
+    liveConfig.showCouponCode
+  ])
+
   const update = e =>
     setCustomer(old => ({
       ...old,
@@ -129,13 +180,13 @@ export default function Home({ bookings, setBookings, setPage }) {
           : e.target.value
     }))
 
-  const applyCoupon = async () => {
+  const applyCoupon = async codeToApply => {
     setError('')
 
-    const code = couponInput.trim().toUpperCase()
+    const code = (codeToApply || couponInput).trim().toUpperCase()
 
     if (!code) {
-      setError('Enter a coupon code.')
+      setError('Select a coupon or enter a coupon code.')
       return
     }
 
@@ -165,7 +216,7 @@ export default function Home({ bookings, setBookings, setPage }) {
       if (couponError) throw couponError
 
       if (!data?.valid) {
-        throw new Error('Coupon could not be validated.')
+        throw new Error(data?.message || 'This coupon is not valid for your booking.')
       }
 
       setCoupon(data)
@@ -361,6 +412,7 @@ export default function Home({ bookings, setBookings, setPage }) {
     setLatest(null)
     setError('')
     clearCoupon()
+    setAvailableCoupons([])
   }
 
   const eventTitle = liveConfig.eventName || 'Event'
@@ -690,21 +742,36 @@ export default function Home({ bookings, setBookings, setPage }) {
             )}
 
             {liveConfig.showCouponCode !== false && (
-              <div style={{
+              <section style={{
                 border: '1px solid #39465a',
-                borderRadius: '10px',
-                padding: '16px',
-                margin: '18px 0'
+                borderRadius: 12,
+                padding: 16,
+                margin: '20px 0',
+                background: '#111827'
               }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <Tag size={18} style={{ verticalAlign: 'middle' }} /> Have a coupon?
+                <h3 style={{
+                  marginTop: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8
+                }}>
+                  <Tag size={19} /> Available Offers
                 </h3>
 
+                <p style={{ color: '#94a3b8', fontSize: 13 }}>
+                  Select an eligible offer to get an instant discount.
+                </p>
+
                 {coupon ? (
-                  <div>
-                    <p style={{ color: '#4ade80' }}>
+                  <div style={{
+                    border: '1px solid #16a34a',
+                    borderRadius: 10,
+                    padding: 14,
+                    marginTop: 12
+                  }}>
+                    <p style={{ color: '#4ade80', marginTop: 0 }}>
                       <CheckCircle2 size={17} style={{ verticalAlign: 'middle' }} />
-                      {' '}Coupon {coupon.code} applied successfully.
+                      {' '}Coupon {coupon.code} applied!
                     </p>
 
                     <div className="selected-summary">
@@ -733,28 +800,118 @@ export default function Home({ bookings, setBookings, setPage }) {
                     </button>
                   </div>
                 ) : (
-                  <div className="form-grid">
-                    <label className="field full">
-                      Coupon code
-                      <input
-                        value={couponInput}
-                        onChange={e => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="Enter coupon code"
-                        maxLength={50}
-                      />
-                    </label>
+                  <>
+                    {loadingCoupons ? (
+                      <p style={{ color: '#94a3b8' }}>
+                        <RefreshCw size={15} /> Loading available offers...
+                      </p>
+                    ) : availableCoupons.length > 0 ? (
+                      <div style={{
+                        display: 'grid',
+                        gap: 12,
+                        marginTop: 14
+                      }}>
+                        {availableCoupons.map(item => (
+                          <div
+                            key={item.id}
+                            style={{
+                              border: '1px dashed #70e1ff',
+                              borderRadius: 10,
+                              padding: 14
+                            }}
+                          >
+                            <div style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              flexWrap: 'wrap'
+                            }}>
+                              <div>
+                                <b style={{
+                                  fontSize: 17,
+                                  letterSpacing: 1
+                                }}>
+                                  {item.code}
+                                </b>
+                                <div style={{
+                                  color: '#4ade80',
+                                  fontSize: 19,
+                                  fontWeight: 700,
+                                  marginTop: 5
+                                }}>
+                                  {item.discount_percent}% OFF
+                                </div>
+                              </div>
 
-                    <button
-                      type="button"
-                      className="button button-outline full"
-                      disabled={couponLoading || !couponInput.trim()}
-                      onClick={applyCoupon}
-                    >
-                      {couponLoading ? 'Checking coupon...' : 'Apply Coupon'}
-                    </button>
-                  </div>
+                              <button
+                                type="button"
+                                className="button button-primary"
+                                disabled={couponLoading}
+                                onClick={() => applyCoupon(item.code)}
+                              >
+                                {couponLoading ? 'Applying...' : 'Apply Coupon'}
+                              </button>
+                            </div>
+
+                            {Number(item.min_booking_amount) > 0 && (
+                              <small style={{
+                                display: 'block',
+                                color: '#94a3b8',
+                                marginTop: 8
+                              }}>
+                                Minimum booking: ₹{formatINR(item.min_booking_amount)}
+                              </small>
+                            )}
+
+                            {item.expires_at && (
+                              <small style={{
+                                display: 'block',
+                                color: '#94a3b8',
+                                marginTop: 4
+                              }}>
+                                Valid until: {new Date(item.expires_at).toLocaleDateString('en-IN')}
+                              </small>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p style={{ color: '#94a3b8' }}>
+                        No available coupons for this package at the moment.
+                      </p>
+                    )}
+
+                    {couponListError && (
+                      <p className="form-error">{couponListError}</p>
+                    )}
+
+                    <div style={{
+                      borderTop: '1px solid #334155',
+                      paddingTop: 14,
+                      marginTop: 16
+                    }}>
+                      <label className="field">
+                        Have another coupon code?
+                        <input
+                          value={couponInput}
+                          onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                          placeholder="Enter coupon code"
+                          maxLength={50}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        className="button button-outline"
+                        disabled={couponLoading || !couponInput.trim()}
+                        onClick={() => applyCoupon()}
+                      >
+                        {couponLoading ? 'Checking...' : 'Apply Code'}
+                      </button>
+                    </div>
+                  </>
                 )}
-              </div>
+              </section>
             )}
 
             <form onSubmit={submitDemo} className="form-grid">
