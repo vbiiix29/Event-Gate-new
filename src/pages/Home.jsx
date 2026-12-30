@@ -27,7 +27,7 @@ export default function Home({ bookings, setBookings, setPage }) {
   })
 
   const [selected, setSelected] = useState('single')
-  const [groupSize, setGroupSize] = useState(5)
+  const [groupSize, setGroupSize] = useState(3)
   const [customer, setCustomer] = useState(blankCustomer)
   const [step, setStep] = useState('packages')
   const [utr, setUtr] = useState('')
@@ -413,6 +413,7 @@ export default function Home({ bookings, setBookings, setPage }) {
     setError('')
     clearCoupon()
     setAvailableCoupons([])
+    setGroupSize(3)
   }
 
   const eventTitle = liveConfig.eventName || 'Event'
@@ -554,13 +555,14 @@ export default function Home({ bookings, setBookings, setPage }) {
               <div className="group-picker">
                 <div>
                   <b>Group size</b>
-                  <small>Choose between 5 and 10 people.</small>
+                  <small>Choose between 3 and 10 people.</small>
                 </div>
 
                 <div className="stepper">
                   <button
-                    onClick={() => setGroupSize(v => Math.max(5, v - 1))}
+                    onClick={() => setGroupSize(v => Math.max(3, v - 1))}
                     aria-label="Decrease group size"
+                    disabled={groupSize <= 3}
                   >
                     −
                   </button>
@@ -570,6 +572,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                   <button
                     onClick={() => setGroupSize(v => Math.min(10, v + 1))}
                     aria-label="Increase group size"
+                    disabled={groupSize >= 10}
                   >
                     +
                   </button>
