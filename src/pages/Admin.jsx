@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   Check,
@@ -18,6 +18,42 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [proofUrl, setProofUrl] = useState('')
+  const [proofLoading, setProofLoading] = useState(false)
+  const [proofError, setProofError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    const loadProof = async () => {
+      setProofUrl('')
+      setProofError('')
+
+      if (!selected?.proofFilePath) return
+
+      setProofLoading(true)
+
+      const { data, error } = await supabase.storage
+        .from('payment-proofs')
+        .createSignedUrl(selected.proofFilePath, 300)
+
+      if (!active) return
+
+      if (error) {
+        setProofError(error.message || 'Unable to load screenshot.')
+      } else {
+        setProofUrl(data.signedUrl)
+      }
+
+      setProofLoading(false)
+    }
+
+    loadProof()
+
+    return () => {
+      active = false
+    }
+  }, [selected])
 
   const filtered = useMemo(
     () =>
@@ -74,12 +110,10 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   return (
     <main className="admin-page">
       <div className="admin-header">
-        <button
-  className="button button-quiet"
-  onClick={onLogout}
->
-  Logout
-</button>
+        <button className="button button-quiet" onClick={onLogout}>
+          Logout
+        </button>
+
         <div>
           <span className="eyebrow">EVENT CONTROL CENTRE</span>
           <h1>Overview<span>.</span></h1>
@@ -137,31 +171,16 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         </div>
 
         <div className="table-tabs">
-          <button
-            className={tab === 'all' ? 'active' : ''}
-            onClick={() => setTab('all')}
-          >
+          <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
             All ({bookings.length})
           </button>
-
-          <button
-            className={tab === 'pending' ? 'active' : ''}
-            onClick={() => setTab('pending')}
-          >
+          <button className={tab === 'pending' ? 'active' : ''} onClick={() => setTab('pending')}>
             Pending ({pending})
           </button>
-
-          <button
-            className={tab === 'approved' ? 'active' : ''}
-            onClick={() => setTab('approved')}
-          >
+          <button className={tab === 'approved' ? 'active' : ''} onClick={() => setTab('approved')}>
             Approved ({approved})
           </button>
-
-          <button
-            className={tab === 'rejected' ? 'active' : ''}
-            onClick={() => setTab('rejected')}
-          >
+          <button className={tab === 'rejected' ? 'active' : ''} onClick={() => setTab('rejected')}>
             Rejected ({rejected})
           </button>
         </div>
@@ -187,25 +206,20 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                       <b>{b.name}</b>
                       <small>{b.phone}</small>
                     </td>
-
                     <td className="mono">{b.id}</td>
                     <td>{b.packageName}</td>
                     <td>₹{formatINR(b.amount)}</td>
-
                     <td>
-                      <span
-                        className={`status-pill ${
-                          b.status === 'Approved'
-                            ? 'approved'
-                            : b.status === 'Rejected'
-                              ? 'rejected'
-                              : 'pending'
-                        }`}
-                      >
+                      <span className={`status-pill ${
+                        b.status === 'Approved'
+                          ? 'approved'
+                          : b.status === 'Rejected'
+                            ? 'rejected'
+                            : 'pending'
+                      }`}>
                         {b.status}
                       </span>
                     </td>
-
                     <td>
                       <button
                         className="table-action"
@@ -236,10 +250,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           className="modal-backdrop"
           onClick={() => !saving && setSelected(null)}
         >
-          <div
-            className="review-modal"
-            onClick={e => e.stopPropagation()}
-          >
+          <div className="review-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-top">
               <div>
                 <span className="step-label">BOOKING REVIEW</span>
@@ -256,46 +267,44 @@ export default function Admin({ bookings, setBookings, onLogout }) {
             </div>
 
             <div className="review-details">
-              <div>
-                <small>Customer</small>
-                <b>{selected.name}</b>
-              </div>
-
-              <div>
-                <small>Mobile</small>
-                <b>{selected.phone}</b>
-              </div>
-
-              <div>
-                <small>Email</small>
-                <b>{selected.email || 'Not provided'}</b>
-              </div>
-
-              <div>
-                <small>Package</small>
-                <b>{selected.packageName}</b>
-              </div>
-
-              <div>
-                <small>Amount</small>
-                <b>₹{formatINR(selected.amount)}</b>
-              </div>
-
-              <div>
-                <small>UTR</small>
-                <b>{selected.utr || 'Not provided'}</b>
-              </div>
-
-              <div>
-                <small>Screenshot filename</small>
-                <b>{selected.proofName || 'Not provided'}</b>
-              </div>
+              <div><small>Customer</small><b>{selected.name}</b></div>
+              <div><small>Mobile</small><b>{selected.phone}</b></div>
+              <div><small>Email</small><b>{selected.email || 'Not provided'}</b></div>
+              <div><small>Package</small><b>{selected.packageName}</b></div>
+              <div><small>Amount</small><b>₹{formatINR(selected.amount)}</b></div>
+              <div><small>UTR</small><b>{selected.utr || 'Not provided'}</b></div>
+              <div><small>Screenshot filename</small><b>{selected.proofName || 'Not provided'}</b></div>
             </div>
 
-            <p className="demo-warning">
-              The screenshot file itself has not been uploaded.
-              Only its filename is stored.
-            </p>
+            <div className="payment-proof">
+              <h3>Payment screenshot</h3>
+
+              {proofLoading && <p>Loading screenshot...</p>}
+
+              {!proofLoading && proofUrl && (
+                <a href={proofUrl} target="_blank" rel="noreferrer">
+                  <img
+                    src={proofUrl}
+                    alt="Customer payment screenshot"
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      maxHeight: '420px',
+                      objectFit: 'contain',
+                      borderRadius: '12px',
+                      marginTop: '12px'
+                    }}
+                  />
+                  <small>Tap image to open full size</small>
+                </a>
+              )}
+
+              {!proofLoading && !proofUrl && (
+                <p className="form-error">
+                  {proofError || 'No payment screenshot is available for this booking.'}
+                </p>
+              )}
+            </div>
 
             {error && <p className="form-error">{error}</p>}
 
@@ -322,3 +331,4 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     </main>
   )
 }
+
