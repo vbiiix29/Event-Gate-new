@@ -8,10 +8,17 @@ import {
   MapPin,
   ShieldCheck,
   Ticket,
-  Users
+  Users,
+  Tag,
+  X
 } from 'lucide-react'
 
-import { eventConfig as fallbackEvent, packages as fallbackPackages, formatINR } from '../data/event'
+import {
+  eventConfig as fallbackEvent,
+  packages as fallbackPackages,
+  formatINR
+} from '../data/event'
+
 import PackageCard from '../components/PackageCard'
 import { supabase } from '../supabase'
 
@@ -37,6 +44,10 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [latest, setLatest] = useState(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  const [couponInput, setCouponInput] = useState('')
+  const [coupon, setCoupon] = useState(null)
+  const [couponLoading, setCouponLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -94,6 +105,19 @@ export default function Home({ bookings, setBookings, setPage }) {
     return Number(chosen.price) || 0
   }, [chosen, groupSize])
 
+  const displayedPrice = coupon
+    ? Number(coupon.final_amount)
+    : price
+
+  const displayedDiscount = coupon
+    ? Number(coupon.discount_amount)
+    : 0
+
+  const clearCoupon = () => {
+    setCoupon(null)
+    setCouponInput('')
+  }
+
   const update = e =>
     setCustomer(old => ({
       ...old,
@@ -102,6 +126,56 @@ export default function Home({ bookings, setBookings, setPage }) {
           ? e.target.value.toUpperCase()
           : e.target.value
     }))
+
+  const applyCoupon = async () => {
+    setError('')
+
+    const code = couponInput.trim().toUpperCase()
+
+    if (!code) {
+      setError('Enter a coupon code.')
+      return
+    }
+
+    if (!/^[6-9]\d{9}$/.test(customer.phone)) {
+      setError('Enter your valid mobile number before applying a coupon.')
+      return
+    }
+
+    if (!chosen) {
+      setError('Select a valid package first.')
+      return
+    }
+
+    setCouponLoading(true)
+
+    try {
+      const { data, error: couponError } = await supabase.rpc(
+        'validate_event_coupon',
+        {
+          p_code: code,
+          p_package_id: chosen.id,
+          p_group_size: chosen.id === 'group' ? groupSize : null,
+          p_phone: customer.phone
+        }
+      )
+
+      if (couponError) throw couponError
+
+      if (!data?.valid) {
+        throw new Error('Coupon could not be validated.')
+      }
+
+      setCoupon(data)
+      setCouponInput(data.code || code)
+      setError('')
+    } catch (err) {
+      setCoupon(null)
+      setError(err.message || 'Unable to validate coupon.')
+    } finally {
+      setCouponLoading(false)
+    }
+  }
 
   const startDetails = () => {
     if (!liveConfig.bookingEnabled) {
@@ -114,8 +188,10 @@ export default function Home({ bookings, setBookings, setPage }) {
       return
     }
 
+    clearCoupon()
     setError('')
     setStep('details')
+
     document.getElementById('booking')?.scrollIntoView({
       behavior: 'smooth'
     })
@@ -216,6 +292,25 @@ export default function Home({ bookings, setBookings, setPage }) {
         if (uploadError) throw uploadError
       }
 
+      // Supabase calculates the authoritative price and discount.
+      const { data, error: bookingError } = await supabase.rpc(
+        'submit_event_booking_with_coupon',
+        {
+          p_booking_reference: reference,
+          p_customer_name: customer.name.trim().toUpperCase(),
+          p_phone: customer.phone,
+          p_email: customer.email.trim() || null,
+          p_package_id: chosen.id,
+          p_group_size: chosen.id === 'group' ? groupSize : null,
+          p_coupon_code: coupon?.code || null,
+          p_utr: utr.trim() || null,
+          p_proof_file_name: proofName || null,
+          p_proof_file_path: uploadedPath
+        }
+      )
+
+      if (bookingError) throw bookingError
+
       const booking = {
         id: reference,
         name: customer.name.trim().toUpperCase(),
@@ -224,33 +319,17 @@ export default function Home({ bookings, setBookings, setPage }) {
         packageName: chosen.name,
         packageId: chosen.id,
         groupSize: chosen.id === 'group' ? groupSize : null,
-        amount: price,
+        amount: Number(data.final_amount),
+        originalAmount: Number(data.original_amount),
+        discountAmount: Number(data.discount_amount),
+        couponCode: data.coupon_code || null,
         utr: utr.trim(),
         proofName,
         status: 'Pending verification',
         createdAt: new Date().toLocaleString('en-IN')
       }
 
-      const { error: dbError } = await supabase
-        .from('bookings')
-        .insert({
-          booking_reference: reference,
-          customer_name: booking.name,
-          phone: booking.phone,
-          email: booking.email || null,
-          package_id: chosen.id,
-          package_name: chosen.name,
-          group_size: booking.groupSize,
-          amount: price,
-          utr: booking.utr || null,
-          proof_file_name: proofName || null,
-          proof_file_path: uploadedPath,
-          status: 'Pending verification'
-        })
-
-      if (dbError) throw dbError
-
-      setBookings([booking, ...bookings])
+      setBookings(old => [booking, ...old])
       setLatest(booking)
       setStep('success')
 
@@ -278,13 +357,16 @@ export default function Home({ bookings, setBookings, setPage }) {
     setPreview('')
     setLatest(null)
     setError('')
+    clearCoupon()
   }
 
   const eventTitle = liveConfig.eventName || 'Event'
   const titleParts = eventTitle.trim().split(/\s+/)
-  const eventAddress = [liveConfig.venue, liveConfig.address, liveConfig.city]
-    .filter(Boolean)
-    .join(', ')
+  const eventAddress = [
+    liveConfig.venue,
+    liveConfig.address,
+    liveConfig.city
+  ].filter(Boolean).join(', ')
 
   return (
     <>
@@ -304,7 +386,12 @@ export default function Home({ bookings, setBookings, setPage }) {
             <img
               src={liveConfig.logoUrl}
               alt={liveConfig.brandName || 'Event logo'}
-              style={{ maxWidth: 150, maxHeight: 75, objectFit: 'contain', marginBottom: 20 }}
+              style={{
+                maxWidth: 150,
+                maxHeight: 75,
+                objectFit: 'contain',
+                marginBottom: 20
+              }}
             />
           )}
 
@@ -359,9 +446,7 @@ export default function Home({ bookings, setBookings, setPage }) {
             <b>∞</b>
             <span>MEMORIES</span>
           </div>
-          <div className="hero-side-note">
-            CURATED EXPERIENCES
-          </div>
+          <div className="hero-side-note">CURATED EXPERIENCES</div>
         </div>
       </section>
 
@@ -478,10 +563,7 @@ export default function Home({ bookings, setBookings, setPage }) {
             </div>
 
             <div className="selected-summary">
-              <span>
-                {chosen.name}
-                {chosen.id === 'group' ? ` · ${groupSize} people` : ''}
-              </span>
+              <span>{chosen.name}</span>
               <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
             </div>
 
@@ -504,12 +586,13 @@ export default function Home({ bookings, setBookings, setPage }) {
                 <input
                   name="phone"
                   value={customer.phone}
-                  onChange={e =>
+                  onChange={e => {
                     setCustomer(v => ({
                       ...v,
                       phone: e.target.value.replace(/\D/g, '').slice(0, 10)
                     }))
-                  }
+                    clearCoupon()
+                  }}
                   placeholder="10-digit mobile number"
                   inputMode="numeric"
                   required
@@ -531,10 +614,7 @@ export default function Home({ bookings, setBookings, setPage }) {
 
               {error && <p className="form-error full">{error}</p>}
 
-              <button
-                className="button button-primary full"
-                type="submit"
-              >
+              <button className="button button-primary full" type="submit">
                 Continue to payment details <ArrowRight size={17} />
               </button>
             </form>
@@ -559,7 +639,9 @@ export default function Home({ bookings, setBookings, setPage }) {
             <div className="payment-demo">
               <div className="payment-amount">
                 <span>PAYMENT AMOUNT</span>
-                <strong>{liveConfig.currency || '₹'}{formatINR(price)}</strong>
+                <strong>
+                  {liveConfig.currency || '₹'}{formatINR(displayedPrice)}
+                </strong>
                 <small>{chosen.name}</small>
               </div>
 
@@ -568,7 +650,12 @@ export default function Home({ bookings, setBookings, setPage }) {
                   <img
                     src={liveConfig.paymentQrUrl}
                     alt="Event payment QR code"
-                    style={{ width: '100%', maxWidth: 220, height: 'auto', objectFit: 'contain' }}
+                    style={{
+                      width: '100%',
+                      maxWidth: 220,
+                      height: 'auto',
+                      objectFit: 'contain'
+                    }}
                   />
                 ) : (
                   <>
@@ -583,22 +670,82 @@ export default function Home({ bookings, setBookings, setPage }) {
             </div>
 
             {liveConfig.paymentInstructions && (
-              <p className="demo-warning">
-                {liveConfig.paymentInstructions}
-              </p>
+              <p className="demo-warning">{liveConfig.paymentInstructions}</p>
             )}
 
             {eventAddress && (
-              <p className="demo-warning">
-                Venue: {eventAddress}
-              </p>
+              <p className="demo-warning">Venue: {eventAddress}</p>
             )}
 
             {liveConfig.bookingInstructions && (
-              <p className="demo-warning">
-                {liveConfig.bookingInstructions}
-              </p>
+              <p className="demo-warning">{liveConfig.bookingInstructions}</p>
             )}
+
+            <div style={{
+              border: '1px solid #39465a',
+              borderRadius: '10px',
+              padding: '16px',
+              margin: '18px 0'
+            }}>
+              <h3 style={{ marginTop: 0 }}>
+                <Tag size={18} style={{ verticalAlign: 'middle' }} /> Have a coupon?
+              </h3>
+
+              {coupon ? (
+                <div>
+                  <p style={{ color: '#4ade80' }}>
+                    <CheckCircle2 size={17} style={{ verticalAlign: 'middle' }} />
+                    {' '}Coupon {coupon.code} applied successfully.
+                  </p>
+
+                  <div className="selected-summary">
+                    <span>Original price</span>
+                    <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
+                  </div>
+
+                  <div className="selected-summary">
+                    <span>Discount ({coupon.discount_percent}%)</span>
+                    <b style={{ color: '#4ade80' }}>
+                      −{liveConfig.currency || '₹'}{formatINR(displayedDiscount)}
+                    </b>
+                  </div>
+
+                  <div className="selected-summary">
+                    <span>Payable amount</span>
+                    <b>{liveConfig.currency || '₹'}{formatINR(displayedPrice)}</b>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    onClick={clearCoupon}
+                  >
+                    <X size={16} /> Remove coupon
+                  </button>
+                </div>
+              ) : (
+                <div className="form-grid">
+                  <label className="field full">
+                    Coupon code
+                    <input
+                      value={couponInput}
+                      onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Enter coupon code"
+                      maxLength={50}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    className="button button-outline full"
+                    disabled={couponLoading || !couponInput.trim()}
+                    onClick={applyCoupon}
+                  >
+                    {couponLoading ? 'Checking coupon...' : 'Apply Coupon'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <form onSubmit={submitDemo} className="form-grid">
               <label className="field full">
@@ -675,7 +822,21 @@ export default function Home({ bookings, setBookings, setPage }) {
             </div>
 
             <div className="selected-summary">
-              <span>{latest.packageName}</span>
+              <span>Original price</span>
+              <b>{liveConfig.currency || '₹'}{formatINR(latest.originalAmount)}</b>
+            </div>
+
+            {latest.couponCode && (
+              <div className="selected-summary">
+                <span>Coupon: {latest.couponCode}</span>
+                <b style={{ color: '#4ade80' }}>
+                  −{liveConfig.currency || '₹'}{formatINR(latest.discountAmount)}
+                </b>
+              </div>
+            )}
+
+            <div className="selected-summary">
+              <span>{latest.packageName} · Payable</span>
               <b>{liveConfig.currency || '₹'}{formatINR(latest.amount)}</b>
             </div>
 
@@ -724,3 +885,4 @@ export default function Home({ bookings, setBookings, setPage }) {
     </>
   )
 }
+
