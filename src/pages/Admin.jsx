@@ -1,17 +1,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Activity,
-  Check,
-  CircleDollarSign,
-  Clock3,
-  Search,
-  Ticket,
-  X,
-  Upload,
-  FileSpreadsheet,
-  Download,
-  MessageCircle
+  Activity, Check, CircleDollarSign, Clock3, Search, Ticket,
+  X, Upload, FileSpreadsheet, Download, MessageCircle
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import QRCode from 'qrcode'
@@ -81,8 +72,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     [bookings, query, tab]
   )
 
-  // Load the ticket already assigned to an approved booking.
-  // This does not allocate or create a new ticket.
   const loadAssignedTicket = async booking => {
     if (!booking || ticketActionLoading) return
 
@@ -98,14 +87,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
       if (dbError) throw dbError
 
-      if (!data) {
-        throw new Error(
-          'No assigned ticket was found for this booking reference.'
-        )
-      }
-
-      if (!data.ticket_id || !data.qr_payload) {
-        throw new Error('The assigned ticket is missing QR details.')
+      if (!data?.ticket_id || !data?.qr_payload) {
+        throw new Error('No assigned ticket or QR details found.')
       }
 
       setApprovedTicket({
@@ -116,8 +99,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         ticketId: data.ticket_id,
         qrPayload: data.qr_payload
       })
-
-      setSelected(null)
     } catch (err) {
       setError(err.message || 'Unable to load assigned ticket.')
     } finally {
@@ -170,7 +151,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         if (dbError) throw dbError
 
         setBookings(old =>
-          old.map(b => (b.id === id ? { ...b, status } : b))
+          old.map(b => b.id === id ? { ...b, status } : b)
         )
 
         setSelected(null)
@@ -203,7 +184,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
-
     ctx.font = 'bold 42px Arial'
     ctx.fillText(eventConfig.brandName, 600, 100)
 
@@ -287,7 +267,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     if (!approvedTicket) return
 
     let phone = String(approvedTicket.phone || '').replace(/\D/g, '')
-
     if (phone.length === 10) phone = '91' + phone
 
     const message =
@@ -450,42 +429,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
       {error && <p className="form-error">{error}</p>}
 
-      {approvedTicket && (
-        <section className="admin-table-card">
-          <h2><Check size={20} /> Booking confirmed</h2>
-          <p>
-            Ticket <b>{approvedTicket.ticketId}</b> has been assigned to{' '}
-            <b>{approvedTicket.name}</b>.
-          </p>
-
-          <div className="modal-actions">
-            <button
-              className="button button-primary"
-              disabled={ticketActionLoading}
-              onClick={downloadTicket}
-            >
-              <Download size={17} />
-              {ticketActionLoading ? 'Creating ticket...' : 'Download Ticket'}
-            </button>
-
-            <button
-              className="button button-quiet"
-              onClick={shareTicket}
-            >
-              <MessageCircle size={17} />
-              WhatsApp Confirmation
-            </button>
-          </div>
-
-          <button
-            className="button button-quiet"
-            onClick={() => setApprovedTicket(null)}
-          >
-            Close
-          </button>
-        </section>
-      )}
-
       <div className="metric-grid">
         <div className="metric-card">
           <span><Ticket /> Total bookings</span>
@@ -521,9 +464,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         </div>
 
         <div style={{ padding: '16px 0' }}>
-          <p>
-            Required columns: <b>ticket_id</b> and <b>qr_payload</b>.
-          </p>
+          <p>Required columns: <b>ticket_id</b> and <b>qr_payload</b>.</p>
 
           <input
             id="physical-ticket-file"
@@ -535,11 +476,9 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           />
 
           {ticketFile && <p>Selected: <b>{ticketFile.name}</b></p>}
-
           {ticketRows.length > 0 && (
             <p><b>{ticketRows.length}</b> valid rows ready to import.</p>
           )}
-
           {ticketError && <p className="form-error">{ticketError}</p>}
           {ticketMessage && <p>{ticketMessage}</p>}
 
@@ -626,6 +565,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                         className="table-action"
                         onClick={() => {
                           setError('')
+                          setApprovedTicket(null)
                           setSelected(b)
                         }}
                       >
@@ -649,7 +589,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       {selected && (
         <div
           className="modal-backdrop"
-          onClick={() => !saving && setSelected(null)}
+          onClick={() => !saving && !ticketActionLoading && setSelected(null)}
         >
           <div className="review-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-top">
@@ -723,7 +663,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                 <>
                   <button
                     className="button button-danger"
-                    disabled={saving || ticketActionLoading}
+                    disabled={saving}
                     onClick={() => updateStatus(selected.id, 'Rejected')}
                   >
                     {saving ? 'Saving...' : 'Reject booking'}
@@ -731,7 +671,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
                   <button
                     className="button button-primary"
-                    disabled={saving || ticketActionLoading}
+                    disabled={saving}
                     onClick={() => updateStatus(selected.id, 'Approved')}
                   >
                     {saving ? 'Saving...' : 'Approve booking'}
@@ -739,6 +679,78 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                 </>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {approvedTicket && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1000 }}
+          onClick={() => setApprovedTicket(null)}
+        >
+          <div
+            className="review-modal"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="modal-top">
+              <div>
+                <span className="step-label">TICKET READY</span>
+                <h2>Booking confirmed</h2>
+              </div>
+
+              <button
+                className="icon-button"
+                onClick={() => setApprovedTicket(null)}
+              >
+                <X />
+              </button>
+            </div>
+
+            <div className="review-details">
+              <div>
+                <small>Customer</small>
+                <b>{approvedTicket.name}</b>
+              </div>
+              <div>
+                <small>Package</small>
+                <b>{approvedTicket.packageName}</b>
+              </div>
+              <div>
+                <small>Ticket ID</small>
+                <b>{approvedTicket.ticketId}</b>
+              </div>
+              <div>
+                <small>Booking Reference</small>
+                <b>{approvedTicket.bookingReference}</b>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                className="button button-primary"
+                disabled={ticketActionLoading}
+                onClick={downloadTicket}
+              >
+                <Download size={17} />
+                {ticketActionLoading ? 'Creating...' : 'Download Ticket'}
+              </button>
+
+              <button
+                className="button button-quiet"
+                onClick={shareTicket}
+              >
+                <MessageCircle size={17} />
+                WhatsApp Confirmation
+              </button>
+            </div>
+
+            <button
+              className="button button-quiet"
+              onClick={() => setApprovedTicket(null)}
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
