@@ -1,3 +1,4 @@
+
 import { useMemo, useState } from 'react'
 import {
   ArrowRight,
@@ -15,6 +16,8 @@ import PackageCard from '../components/PackageCard'
 import { supabase } from '../supabase'
 
 const blankCustomer = { name: '', phone: '', email: '' }
+const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+const maxFileSize = 5 * 1024 * 1024
 
 export default function Home({ bookings, setBookings, setPage }) {
   const [selected, setSelected] = useState('single')
@@ -22,10 +25,12 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [customer, setCustomer] = useState(blankCustomer)
   const [step, setStep] = useState('packages')
   const [utr, setUtr] = useState('')
+  const [proofFile, setProofFile] = useState(null)
   const [proofName, setProofName] = useState('')
   const [preview, setPreview] = useState('')
   const [latest, setLatest] = useState(null)
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const chosen = packages.find(p => p.id === selected)
 
@@ -72,21 +77,73 @@ export default function Home({ bookings, setBookings, setPage }) {
     setStep('payment')
   }
 
-  // Save booking to Supabase
+  const selectProof = e => {
+    const file = e.target.files?.[0]
+
+    setError('')
+    setProofFile(null)
+    setProofName('')
+    setPreview('')
+
+    if (!file) return
+
+    if (!allowedTypes.includes(file.type)) {
+      setError('Only JPEG, PNG and WebP images are allowed.')
+      e.target.value = ''
+      return
+    }
+
+    if (file.size > maxFileSize) {
+      setError('Payment screenshot must be 2 MB or smaller.')
+      e.target.value = ''
+      return
+    }
+
+    setProofFile(file)
+    setProofName(file.name)
+    setPreview(URL.createObjectURL(file))
+  }
+
   const submitDemo = async e => {
     e.preventDefault()
     setError('')
 
-    if (!utr.trim() && !proofName) {
+    if (submitting) return
+
+    if (!utr.trim() && !proofFile) {
       setError('Enter a UTR number or select a payment screenshot.')
       return
     }
+
+    setSubmitting(true)
+
+    let uploadedPath = null
 
     try {
       const reference = `EG-${crypto.randomUUID()
         .replace(/-/g, '')
         .slice(0, 12)
         .toUpperCase()}`
+
+      // Upload screenshot to private Supabase Storage
+      if (proofFile) {
+        const extension = proofFile.type === 'image/jpeg'
+          ? 'jpg'
+          : proofFile.type === 'image/png'
+            ? 'png'
+            : 'webp'
+
+        uploadedPath = `${reference}/${crypto.randomUUID()}.${extension}`
+
+        const { error: uploadError } = await supabase.storage
+          .from('payment-proofs')
+          .upload(uploadedPath, proofFile, {
+            contentType: proofFile.type,
+            upsert: false
+          })
+
+        if (uploadError) throw uploadError
+      }
 
       const booking = {
         id: reference,
@@ -116,6 +173,7 @@ export default function Home({ bookings, setBookings, setPage }) {
           amount: price,
           utr: booking.utr || null,
           proof_file_name: proofName || null,
+          proof_file_path: uploadedPath,
           status: 'Pending verification'
         })
 
@@ -127,7 +185,17 @@ export default function Home({ bookings, setBookings, setPage }) {
 
     } catch (err) {
       console.error('Booking error:', err)
+
+      // Remove uploaded file if booking creation failed
+      if (uploadedPath) {
+        await supabase.storage
+          .from('payment-proofs')
+          .remove([uploadedPath])
+      }
+
       setError(err.message || 'Unable to save booking.')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -135,9 +203,11 @@ export default function Home({ bookings, setBookings, setPage }) {
     setStep('packages')
     setCustomer(blankCustomer)
     setUtr('')
+    setProofFile(null)
     setProofName('')
     setPreview('')
     setLatest(null)
+    setError('')
   }
 
   return (
@@ -240,9 +310,7 @@ export default function Home({ bookings, setBookings, setPage }) {
 
                 <div className="stepper">
                   <button
-                    onClick={() =>
-                      setGroupSize(v => Math.max(5, v - 1))
-                    }
+                    onClick={() => setGroupSize(v => Math.max(5, v - 1))}
                     aria-label="Decrease group size"
                   >
                     −
@@ -251,9 +319,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                   <strong>{groupSize} people</strong>
 
                   <button
-                    onClick={() =>
-                      setGroupSize(v => Math.min(10, v + 1))
-                    }
+                    onClick={() => setGroupSize(v => Math.min(10, v + 1))}
                     aria-label="Increase group size"
                   >
                     +
@@ -381,12 +447,12 @@ export default function Home({ bookings, setBookings, setPage }) {
             <div className="form-heading">
               <span className="step-label">STEP 02 / 02</span>
               <h3>Payment details</h3>
-              <p>This is a frontend demonstration. No payment will be processed.</p>
+              <p>This is a payment submission flow. Payment is not automatically verified.</p>
             </div>
 
             <div className="payment-demo">
               <div className="payment-amount">
-                <span>DEMO AMOUNT</span>
+                <span>PAYMENT AMOUNT</span>
                 <strong>₹{formatINR(price)}</strong>
                 <small>{chosen.name}</small>
               </div>
@@ -411,32 +477,25 @@ export default function Home({ bookings, setBookings, setPage }) {
               </label>
 
               <label className="field full">
-                Payment screenshot <span>(optional for demo)</span>
+                Payment screenshot
                 <input
                   type="file"
-                  accept="image/*"
-                  onChange={e => {
-                    const f = e.target.files?.[0]
-                    setProofName(f?.name || '')
-                    setPreview(f ? URL.createObjectURL(f) : '')
-                  }}
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={selectProof}
                 />
+                <small>JPEG, PNG or WebP · Maximum 2 MB</small>
               </label>
 
               {preview && (
                 <div className="proof-preview full">
-                  <img
-                    src={preview}
-                    alt="Selected payment screenshot preview"
-                  />
+                  <img src={preview} alt="Payment screenshot preview" />
                   <span>{proofName}</span>
                 </div>
               )}
 
               <p className="demo-warning full">
-                Demo only: this saves booking details to Supabase.
-                It does not verify payment, reserve inventory or send a ticket.
-                The screenshot itself is not uploaded yet.
+                Your screenshot will be stored privately.
+                Your payment will still need manual verification.
               </p>
 
               {error && <p className="form-error full">{error}</p>}
@@ -444,8 +503,12 @@ export default function Home({ bookings, setBookings, setPage }) {
               <button
                 className="button button-primary full"
                 type="submit"
+                disabled={submitting}
               >
-                Submit booking <ArrowRight size={17} />
+                {submitting
+                  ? 'Submitting booking...'
+                  : 'Submit booking'}
+                {!submitting && <ArrowRight size={17} />}
               </button>
             </form>
           </div>
