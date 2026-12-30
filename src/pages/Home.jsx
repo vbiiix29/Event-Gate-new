@@ -30,7 +30,8 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [liveConfig, setLiveConfig] = useState({
     ...fallbackEvent,
     packages: fallbackPackages,
-    bookingEnabled: true
+    bookingEnabled: true,
+    showCouponCode: true
   })
 
   const [selected, setSelected] = useState('single')
@@ -67,6 +68,7 @@ export default function Home({ bookings, setBookings, setPage }) {
       if (active && data?.published_config) {
         setLiveConfig({
           ...fallbackEvent,
+          showCouponCode: true,
           ...data.published_config,
           packages: Array.isArray(data.published_config.packages)
             ? data.published_config.packages
@@ -292,7 +294,6 @@ export default function Home({ bookings, setBookings, setPage }) {
         if (uploadError) throw uploadError
       }
 
-      // Supabase calculates the authoritative price and discount.
       const { data, error: bookingError } = await supabase.rpc(
         'submit_event_booking_with_coupon',
         {
@@ -302,7 +303,9 @@ export default function Home({ bookings, setBookings, setPage }) {
           p_email: customer.email.trim() || null,
           p_package_id: chosen.id,
           p_group_size: chosen.id === 'group' ? groupSize : null,
-          p_coupon_code: coupon?.code || null,
+          p_coupon_code: liveConfig.showCouponCode !== false
+            ? coupon?.code || null
+            : null,
           p_utr: utr.trim() || null,
           p_proof_file_name: proofName || null,
           p_proof_file_path: uploadedPath
@@ -681,71 +684,73 @@ export default function Home({ bookings, setBookings, setPage }) {
               <p className="demo-warning">{liveConfig.bookingInstructions}</p>
             )}
 
-            <div style={{
-              border: '1px solid #39465a',
-              borderRadius: '10px',
-              padding: '16px',
-              margin: '18px 0'
-            }}>
-              <h3 style={{ marginTop: 0 }}>
-                <Tag size={18} style={{ verticalAlign: 'middle' }} /> Have a coupon?
-              </h3>
+            {liveConfig.showCouponCode !== false && (
+              <div style={{
+                border: '1px solid #39465a',
+                borderRadius: '10px',
+                padding: '16px',
+                margin: '18px 0'
+              }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <Tag size={18} style={{ verticalAlign: 'middle' }} /> Have a coupon?
+                </h3>
 
-              {coupon ? (
-                <div>
-                  <p style={{ color: '#4ade80' }}>
-                    <CheckCircle2 size={17} style={{ verticalAlign: 'middle' }} />
-                    {' '}Coupon {coupon.code} applied successfully.
-                  </p>
+                {coupon ? (
+                  <div>
+                    <p style={{ color: '#4ade80' }}>
+                      <CheckCircle2 size={17} style={{ verticalAlign: 'middle' }} />
+                      {' '}Coupon {coupon.code} applied successfully.
+                    </p>
 
-                  <div className="selected-summary">
-                    <span>Original price</span>
-                    <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
+                    <div className="selected-summary">
+                      <span>Original price</span>
+                      <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
+                    </div>
+
+                    <div className="selected-summary">
+                      <span>Discount ({coupon.discount_percent}%)</span>
+                      <b style={{ color: '#4ade80' }}>
+                        −{liveConfig.currency || '₹'}{formatINR(displayedDiscount)}
+                      </b>
+                    </div>
+
+                    <div className="selected-summary">
+                      <span>Payable amount</span>
+                      <b>{liveConfig.currency || '₹'}{formatINR(displayedPrice)}</b>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="button button-quiet"
+                      onClick={clearCoupon}
+                    >
+                      <X size={16} /> Remove coupon
+                    </button>
                   </div>
+                ) : (
+                  <div className="form-grid">
+                    <label className="field full">
+                      Coupon code
+                      <input
+                        value={couponInput}
+                        onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                        placeholder="Enter coupon code"
+                        maxLength={50}
+                      />
+                    </label>
 
-                  <div className="selected-summary">
-                    <span>Discount ({coupon.discount_percent}%)</span>
-                    <b style={{ color: '#4ade80' }}>
-                      −{liveConfig.currency || '₹'}{formatINR(displayedDiscount)}
-                    </b>
+                    <button
+                      type="button"
+                      className="button button-outline full"
+                      disabled={couponLoading || !couponInput.trim()}
+                      onClick={applyCoupon}
+                    >
+                      {couponLoading ? 'Checking coupon...' : 'Apply Coupon'}
+                    </button>
                   </div>
-
-                  <div className="selected-summary">
-                    <span>Payable amount</span>
-                    <b>{liveConfig.currency || '₹'}{formatINR(displayedPrice)}</b>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="button button-quiet"
-                    onClick={clearCoupon}
-                  >
-                    <X size={16} /> Remove coupon
-                  </button>
-                </div>
-              ) : (
-                <div className="form-grid">
-                  <label className="field full">
-                    Coupon code
-                    <input
-                      value={couponInput}
-                      onChange={e => setCouponInput(e.target.value.toUpperCase())}
-                      placeholder="Enter coupon code"
-                      maxLength={50}
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    className="button button-outline full"
-                    disabled={couponLoading || !couponInput.trim()}
-                    onClick={applyCoupon}
-                  >
-                    {couponLoading ? 'Checking coupon...' : 'Apply Coupon'}
-                  </button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             <form onSubmit={submitDemo} className="form-grid">
               <label className="field full">
@@ -885,4 +890,3 @@ export default function Home({ bookings, setBookings, setPage }) {
     </>
   )
 }
-
