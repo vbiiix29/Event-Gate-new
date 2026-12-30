@@ -612,6 +612,12 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         >
           <Tag size={16} /> Coupon Management
         </button>
+        <button
+  className="button button-quiet"
+  onClick={() => setAdminTab('guards')}
+>
+  <ShieldCheck size={16} /> Guard Management
+</button>
       </div>
 
       {error && <p className="form-error">{error}</p>}
