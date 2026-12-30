@@ -5,10 +5,13 @@ import Footer from './components/Footer'
 import Home from './pages/Home'
 import BookingStatus from './pages/BookingStatus'
 import Admin from './pages/Admin'
+import Gate from './pages/Gate'
 import { eventConfig } from './data/event'
 import { supabase } from './supabase'
 
 export default function App() {
+  const isGateRoute = window.location.pathname.replace(/\/+$/, '') === '/gate'
+
   const [page, setPage] = useState('home')
   const [bookings, setBookings] = useState([])
   const [session, setSession] = useState(null)
@@ -72,16 +75,19 @@ export default function App() {
 
       if (error) {
         if (mounted) setError(error.message)
+        if (mounted) setLoading(false)
         return
       }
 
       if (mounted) {
         setSession(data.session)
 
-        try {
-          await checkAdmin(data.session)
-        } catch (err) {
-          if (mounted) setError(err.message)
+        if (!isGateRoute) {
+          try {
+            await checkAdmin(data.session)
+          } catch (err) {
+            if (mounted) setError(err.message)
+          }
         }
       }
 
@@ -155,6 +161,10 @@ export default function App() {
     setAdmin(false)
     setBookings([])
     setPage('home')
+  }
+
+  if (isGateRoute) {
+    return <Gate />
   }
 
   return (
