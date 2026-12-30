@@ -23,6 +23,25 @@
   display: block;
 }
 
+/* Mobile admin review modal scrolling fix */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  align-items: flex-start;
+  padding: 16px;
+}
+
+.review-modal {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+  width: 100%;
+}
+
+
 .form-grid button {
   width: 100%;
 }
