@@ -27,12 +27,22 @@ const emptyConfig = {
   packages: []
 }
 
+const assetFields = {
+  logoUrl: 'logo',
+  bannerUrl: 'banner',
+  paymentQrUrl: 'payment-qr'
+}
+
+const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+const maxFileSize = 5 * 1024 * 1024
+
 export default function AdminSettings() {
   const [config, setConfig] = useState(emptyConfig)
   const [published, setPublished] = useState(emptyConfig)
   const [versions, setVersions] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(false)
@@ -105,8 +115,62 @@ export default function AdminSettings() {
     setMessage('')
   }
 
+  const uploadImage = async (field, file) => {
+    if (!file) return
+
+    setError('')
+    setMessage('')
+
+    if (!allowedTypes.includes(file.type)) {
+      setError('Only JPG, PNG and WebP images are allowed.')
+      return
+    }
+
+    if (file.size > maxFileSize) {
+      setError('Image must be 5 MB or smaller.')
+      return
+    }
+
+    setUploading(field)
+
+    try {
+      const extension = file.type === 'image/jpeg'
+        ? 'jpg'
+        : file.type === 'image/png'
+          ? 'png'
+          : 'webp'
+
+      const folder = assetFields[field]
+      const path = `event/${folder}/${crypto.randomUUID()}.${extension}`
+
+      const { error: uploadError } = await supabase.storage
+        .from('event-assets')
+        .upload(path, file, {
+          contentType: file.type,
+          upsert: false
+        })
+
+      if (uploadError) throw uploadError
+
+      const { data } = supabase.storage
+        .from('event-assets')
+        .getPublicUrl(path)
+
+      if (!data?.publicUrl) {
+        throw new Error('Unable to create public image URL.')
+      }
+
+      updateField(field, data.publicUrl)
+      setMessage(`${folder} uploaded successfully. Remember to save or publish your changes.`)
+    } catch (err) {
+      setError(err.message || 'Image upload failed.')
+    } finally {
+      setUploading('')
+    }
+  }
+
   const saveDraft = async () => {
-    if (saving) return
+    if (saving || uploading) return
 
     setSaving(true)
     setError('')
@@ -129,7 +193,7 @@ export default function AdminSettings() {
   }
 
   const publishSettings = async () => {
-    if (saving) return
+    if (saving || uploading) return
 
     const confirmed = window.confirm(
       'Publish these settings to the live event website?'
@@ -142,7 +206,6 @@ export default function AdminSettings() {
     setMessage('')
 
     try {
-      // Save the latest edits before publishing.
       const { error: saveError } = await supabase.rpc(
         'admin_save_event_draft',
         { p_config: config }
@@ -156,9 +219,7 @@ export default function AdminSettings() {
 
       if (publishError) throw publishError
 
-      setPublished({ ...config })
       setMessage('Settings published successfully.')
-
       await loadSettings()
     } catch (err) {
       setError(err.message || 'Unable to publish settings.')
@@ -168,7 +229,7 @@ export default function AdminSettings() {
   }
 
   const restoreVersion = async versionId => {
-    if (saving) return
+    if (saving || uploading) return
 
     const confirmed = window.confirm(
       'Restore this version into Draft? It will not go live until you publish it.'
@@ -232,6 +293,75 @@ export default function AdminSettings() {
     </label>
   )
 
+  const imageUpload = (label, key) => (
+    <div style={{ marginBottom: '22px' }}>
+      <label style={{ display: 'block', marginBottom: '8px' }}>
+        <b>{label}</b>
+      </label>
+
+      {config[key] && (
+        <div style={{
+          background: '#111827',
+          border: '1px solid #39465a',
+          borderRadius: '8px',
+          padding: '12px',
+          marginBottom: '10px'
+        }}>
+          <img
+            src={config[key]}
+            alt={`${label} preview`}
+            style={{
+              display: 'block',
+              maxWidth: '100%',
+              maxHeight: key === 'bannerUrl' ? '180px' : '220px',
+              objectFit: 'contain',
+              margin: 'auto',
+              borderRadius: '6px'
+            }}
+          />
+          <p style={{
+            fontSize: '11px',
+            color: '#94a3b8',
+            overflowWrap: 'anywhere'
+          }}>
+            Image uploaded
+          </p>
+        </div>
+      )}
+
+      <label
+        className="button button-quiet"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: uploading ? 'wait' : 'pointer',
+          opacity: uploading ? 0.6 : 1
+        }}
+      >
+        {uploading === key ? 'Uploading...' : `Upload ${label}`}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          disabled={Boolean(uploading)}
+          hidden
+          onChange={e => {
+            uploadImage(key, e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+      </label>
+
+      <small style={{
+        display: 'block',
+        color: '#94a3b8',
+        marginTop: '7px'
+      }}>
+        JPG, PNG or WebP · Maximum 5 MB
+      </small>
+    </div>
+  )
+
   return (
     <main className="admin-page">
       <div className="admin-header">
@@ -261,8 +391,9 @@ export default function AdminSettings() {
 
       <section style={sectionStyle}>
         <h2>Branding</h2>
-        {field('Logo Image URL', 'logoUrl')}
-        {field('Banner Image URL', 'bannerUrl')}
+
+        {imageUpload('Logo Image', 'logoUrl')}
+        {imageUpload('Banner Image', 'bannerUrl')}
 
         <label style={{ display: 'block', marginBottom: '14px' }}>
           Brand Accent Colour
@@ -352,8 +483,10 @@ export default function AdminSettings() {
 
       <section style={sectionStyle}>
         <h2>Payment Settings</h2>
+
+        {imageUpload('Payment QR Image', 'paymentQrUrl')}
+
         {field('UPI ID', 'upiId')}
-        {field('Payment QR Image URL', 'paymentQrUrl')}
         {field('Payment Instructions', 'paymentInstructions')}
       </section>
 
@@ -394,7 +527,7 @@ export default function AdminSettings() {
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             className="button button-quiet"
-            disabled={saving}
+            disabled={saving || Boolean(uploading)}
             onClick={saveDraft}
           >
             Save Draft
@@ -402,7 +535,7 @@ export default function AdminSettings() {
 
           <button
             className="button button-primary"
-            disabled={saving}
+            disabled={saving || Boolean(uploading)}
             onClick={publishSettings}
           >
             {saving ? 'Please wait...' : 'Publish Changes'}
@@ -410,8 +543,7 @@ export default function AdminSettings() {
         </div>
 
         <p>
-          Last published:{' '}
-          {published.eventName || 'Existing published settings'}
+          Last published: {published.eventName || 'Existing published settings'}
         </p>
       </section>
 
@@ -429,15 +561,13 @@ export default function AdminSettings() {
                 borderBottom: '1px solid #39465a'
               }}
             >
-              <b>
-                Version {version.version_id}
-              </b>
+              <b>Version {version.version_id}</b>
               <p>
                 {new Date(version.published_at).toLocaleString()}
               </p>
               <button
                 className="button button-quiet"
-                disabled={saving}
+                disabled={saving || Boolean(uploading)}
                 onClick={() => restoreVersion(version.version_id)}
               >
                 Restore to Draft
