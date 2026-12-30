@@ -60,7 +60,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       active = false
     }
   }, [selected])
-
+const getStatus = status =>
+  String(status || '').trim().toLowerCase()
   const filtered = useMemo(
     () =>
       bookings.filter(
@@ -77,7 +78,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     setError('')
     setApprovedTicket(null)
 
-    if (booking.status === 'Rejected') {
+    if (getStatus(booking.status) === 'rejected') {
       const { data, error: dbError } = await supabase
         .from('bookings')
         .select('secondary_verified_at, rejection_reason')
@@ -733,7 +734,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
               <div><small>Screenshot filename</small><b>{selected.proofName || 'Not provided'}</b></div>
             </div>
 
-            {selected.status === 'Rejected' && (
+            {getStatus(selected.status) === 'rejected' && (
               <div className="payment-proof">
                 <h3>Secondary verification</h3>
                 <p>
@@ -789,7 +790,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                   <Ticket size={17} />
                   {ticketActionLoading ? 'Loading ticket...' : 'Load Assigned Ticket'}
                 </button>
-              ) : selected.status === 'Rejected' ? (
+              ) : getStatus(selected.status) === 'rejected' ? (
                 <>
                   {!selected.secondaryVerifiedAt && (
                     <button
