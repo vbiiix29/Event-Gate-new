@@ -2,14 +2,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, Check, CircleDollarSign, Clock3, Search, Ticket,
-  X, Upload, FileSpreadsheet, Download, MessageCircle, ShieldCheck
+  X, Upload, FileSpreadsheet, Download, MessageCircle, ShieldCheck,
+  Settings
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import QRCode from 'qrcode'
 import { formatINR, eventConfig } from '../data/event'
 import { supabase } from '../supabase'
+import AdminSettings from './AdminSettings'
 
 export default function Admin({ bookings, setBookings, onLogout }) {
+  const [adminTab, setAdminTab] = useState('bookings')
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -513,6 +516,21 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     b => getStatus(b.status) === 'rejected'
   ).length
 
+  if (adminTab === 'settings') {
+    return (
+      <main className="admin-page">
+        <button
+          className="button button-quiet"
+          onClick={() => setAdminTab('bookings')}
+          style={{ marginBottom: '18px' }}
+        >
+          ← Back to Admin Dashboard
+        </button>
+        <AdminSettings />
+      </main>
+    )
+  }
+
   return (
     <main className="admin-page">
       <div className="admin-header">
@@ -529,6 +547,27 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         <div className="admin-badge">
           <Activity size={16} /> ADMIN PANEL
         </div>
+      </div>
+
+      <div style={{
+        display: 'flex',
+        gap: '10px',
+        flexWrap: 'wrap',
+        marginBottom: '24px'
+      }}>
+        <button
+          className="button button-primary"
+          onClick={() => setAdminTab('bookings')}
+        >
+          <Ticket size={16} /> Bookings Dashboard
+        </button>
+
+        <button
+          className="button button-quiet"
+          onClick={() => setAdminTab('settings')}
+        >
+          <Settings size={16} /> Website Customization
+        </button>
       </div>
 
       {error && <p className="form-error">{error}</p>}
