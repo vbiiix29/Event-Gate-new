@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, Check, CircleDollarSign, Clock3, Search, Ticket,
-  X, Upload, FileSpreadsheet, Download, MessageCircle
+  X, Upload, FileSpreadsheet, Download, MessageCircle,
+  ShieldCheck, Share2
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import QRCode from 'qrcode'
@@ -72,6 +73,118 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     [bookings, query, tab]
   )
 
+  const openReview = async booking => {
+    setError('')
+    setApprovedTicket(null)
+
+    if (booking.status === 'Rejected') {
+      const { data, error: dbError } = await supabase
+        .from('bookings')
+        .select('secondary_verified_at, rejection_reason')
+        .eq('booking_reference', booking.id)
+        .maybeSingle()
+
+      if (dbError) {
+        setError(dbError.message)
+        return
+      }
+
+      setSelected({
+        ...booking,
+        secondaryVerifiedAt: data?.secondary_verified_at || null,
+        rejectionReason: data?.rejection_reason || null
+      })
+    } else {
+      setSelected(booking)
+    }
+  }
+
+  const rejectBooking = async () => {
+    if (!selected || saving) return
+
+    const reason = window.prompt(
+      'Enter the reason for rejecting this booking:'
+    )
+
+    if (reason === null) return
+
+    if (!reason.trim()) {
+      setError('Please enter a rejection reason.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+
+    try {
+      const { error: dbError } = await supabase.rpc(
+        'admin_reject_booking',
+        {
+          p_reference: selected.id,
+          p_reason: reason.trim()
+        }
+      )
+
+      if (dbError) throw dbError
+
+      setBookings(old =>
+        old.map(b =>
+          b.id === selected.id
+            ? { ...b, status: 'Rejected' }
+            : b
+        )
+      )
+
+      setSelected(null)
+      alert('Booking rejected. Reason saved.')
+    } catch (err) {
+      setError(err.message || 'Unable to reject booking.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const secondaryVerify = async () => {
+    if (!selected || saving) return
+
+    const notes = window.prompt(
+      'Enter secondary verification notes (payment screenshot and UTR rechecked):'
+    )
+
+    if (notes === null) return
+
+    if (!notes.trim()) {
+      setError('Please enter verification notes.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+
+    try {
+      const { error: dbError } = await supabase.rpc(
+        'admin_secondary_verify_booking',
+        {
+          p_reference: selected.id,
+          p_notes: notes.trim()
+        }
+      )
+
+      if (dbError) throw dbError
+
+      setSelected(old => ({
+        ...old,
+        secondaryVerifiedAt: new Date().toISOString()
+      }))
+
+      alert('Secondary verification completed. You can now approve this booking.')
+    } catch (err) {
+      setError(err.message || 'Secondary verification failed.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const loadAssignedTicket = async booking => {
     if (!booking || ticketActionLoading) return
 
@@ -133,26 +246,13 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         )
 
         setApprovedTicket({
-          name: booking?.name || '',
-          phone: booking?.phone || '',
-          packageName: booking?.packageName || '',
+          name: booking?.name || selected?.name || '',
+          phone: booking?.phone || selected?.phone || '',
+          packageName: booking?.packageName || selected?.packageName || '',
           bookingReference: id,
           ticketId: data.ticket_id,
           qrPayload: data.qr_payload
         })
-
-        setSelected(null)
-      } else {
-        const { error: dbError } = await supabase
-          .from('bookings')
-          .update({ status })
-          .eq('booking_reference', id)
-
-        if (dbError) throw dbError
-
-        setBookings(old =>
-          old.map(b => b.id === id ? { ...b, status } : b)
-        )
 
         setSelected(null)
       }
@@ -263,28 +363,48 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
-  const shareTicket = () => {
-    if (!approvedTicket) return
+  const shareTicket = async () => {
+    if (!approvedTicket || ticketActionLoading) return
 
-    let phone = String(approvedTicket.phone || '').replace(/\D/g, '')
-    if (phone.length === 10) phone = '91' + phone
+    setTicketActionLoading(true)
 
-    const message =
-      `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
-      `Event: ${eventConfig.eventName}\n` +
-      `Date: ${eventConfig.date}\n` +
-      `Time: ${eventConfig.time}\n` +
-      `Venue: ${eventConfig.venue}\n` +
-      `Package: ${approvedTicket.packageName}\n` +
-      `Booking Reference: ${approvedTicket.bookingReference}\n` +
-      `Ticket ID: ${approvedTicket.ticketId}\n\n` +
-      `Please present your ticket QR at the entry gate. Thank you!`
+    try {
+      const blob = await createTicketImage(approvedTicket)
+      if (!blob) throw new Error('Unable to create ticket image.')
 
-    const url = phone
-      ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
-      : `https://wa.me/?text=${encodeURIComponent(message)}`
+      const file = new File(
+        [blob],
+        `Ticket-${approvedTicket.ticketId}.png`,
+        { type: 'image/png' }
+      )
 
-    window.open(url, '_blank')
+      const message =
+        `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
+        `Event: ${eventConfig.eventName}\n` +
+        `Date: ${eventConfig.date}\n` +
+        `Time: ${eventConfig.time}\n` +
+        `Venue: ${eventConfig.venue}\n` +
+        `Package: ${approvedTicket.packageName}\n` +
+        `Booking Reference: ${approvedTicket.bookingReference}\n` +
+        `Ticket ID: ${approvedTicket.ticketId}`
+
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: 'Your event ticket',
+          text: message,
+          files: [file]
+        })
+      } else {
+        await downloadTicket()
+        alert('Ticket downloaded. Attach the image in WhatsApp.')
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        alert(err.message || 'Unable to share ticket.')
+      }
+    } finally {
+      setTicketActionLoading(false)
+    }
   }
 
   const handleTicketFile = async file => {
@@ -563,11 +683,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                     <td>
                       <button
                         className="table-action"
-                        onClick={() => {
-                          setError('')
-                          setApprovedTicket(null)
-                          setSelected(b)
-                        }}
+                        onClick={() => openReview(b)}
                       >
                         Review
                       </button>
@@ -617,6 +733,20 @@ export default function Admin({ bookings, setBookings, onLogout }) {
               <div><small>Screenshot filename</small><b>{selected.proofName || 'Not provided'}</b></div>
             </div>
 
+            {selected.status === 'Rejected' && (
+              <div className="payment-proof">
+                <h3>Secondary verification</h3>
+                <p>
+                  Rejection reason: {selected.rejectionReason || 'Not recorded'}
+                </p>
+                {selected.secondaryVerifiedAt ? (
+                  <p><ShieldCheck size={16} /> Secondary verification completed.</p>
+                ) : (
+                  <p>Recheck the payment screenshot and UTR before proceeding.</p>
+                )}
+              </div>
+            )}
+
             <div className="payment-proof">
               <h3>Payment screenshot</h3>
 
@@ -659,12 +789,33 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                   <Ticket size={17} />
                   {ticketActionLoading ? 'Loading ticket...' : 'Load Assigned Ticket'}
                 </button>
+              ) : selected.status === 'Rejected' ? (
+                <>
+                  {!selected.secondaryVerifiedAt && (
+                    <button
+                      className="button button-quiet"
+                      disabled={saving}
+                      onClick={secondaryVerify}
+                    >
+                      <ShieldCheck size={17} />
+                      {saving ? 'Verifying...' : 'Complete Secondary Verification'}
+                    </button>
+                  )}
+
+                  <button
+                    className="button button-primary"
+                    disabled={saving || !selected.secondaryVerifiedAt}
+                    onClick={() => updateStatus(selected.id, 'Approved')}
+                  >
+                    {saving ? 'Saving...' : 'Approve After Verification'}
+                  </button>
+                </>
               ) : (
                 <>
                   <button
                     className="button button-danger"
                     disabled={saving}
-                    onClick={() => updateStatus(selected.id, 'Rejected')}
+                    onClick={rejectBooking}
                   >
                     {saving ? 'Saving...' : 'Reject booking'}
                   </button>
@@ -708,22 +859,10 @@ export default function Admin({ bookings, setBookings, onLogout }) {
             </div>
 
             <div className="review-details">
-              <div>
-                <small>Customer</small>
-                <b>{approvedTicket.name}</b>
-              </div>
-              <div>
-                <small>Package</small>
-                <b>{approvedTicket.packageName}</b>
-              </div>
-              <div>
-                <small>Ticket ID</small>
-                <b>{approvedTicket.ticketId}</b>
-              </div>
-              <div>
-                <small>Booking Reference</small>
-                <b>{approvedTicket.bookingReference}</b>
-              </div>
+              <div><small>Customer</small><b>{approvedTicket.name}</b></div>
+              <div><small>Package</small><b>{approvedTicket.packageName}</b></div>
+              <div><small>Ticket ID</small><b>{approvedTicket.ticketId}</b></div>
+              <div><small>Booking Reference</small><b>{approvedTicket.bookingReference}</b></div>
             </div>
 
             <div className="modal-actions">
@@ -733,15 +872,16 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                 onClick={downloadTicket}
               >
                 <Download size={17} />
-                {ticketActionLoading ? 'Creating...' : 'Download Ticket'}
+                Download Ticket
               </button>
 
               <button
                 className="button button-quiet"
+                disabled={ticketActionLoading}
                 onClick={shareTicket}
               >
-                <MessageCircle size={17} />
-                WhatsApp Confirmation
+                <Share2 size={17} />
+                {ticketActionLoading ? 'Preparing...' : 'Share Ticket'}
               </button>
             </div>
 
