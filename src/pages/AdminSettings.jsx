@@ -24,6 +24,7 @@ const emptyConfig = {
   paymentInstructions: '',
   bookingInstructions: '',
   bookingEnabled: true,
+  showCouponCode: true,
   packages: []
 }
 
@@ -488,6 +489,56 @@ export default function AdminSettings() {
 
         {field('UPI ID', 'upiId')}
         {field('Payment Instructions', 'paymentInstructions')}
+
+        <div style={{
+          border: '1px solid #39465a',
+          borderRadius: '10px',
+          padding: '16px',
+          marginTop: '18px'
+        }}>
+          <h3 style={{ marginTop: 0 }}>Coupon Display</h3>
+
+          <label style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            cursor: 'pointer'
+          }}>
+            <input
+              type="checkbox"
+              checked={config.showCouponCode !== false}
+              onChange={e =>
+                updateField('showCouponCode', e.target.checked)
+              }
+              style={{
+                width: '20px',
+                height: '20px',
+                accentColor: '#70e1ff'
+              }}
+            />
+
+            <span>
+              <b>Show coupon code on payment screen</b>
+              <small style={{
+                display: 'block',
+                color: '#94a3b8',
+                marginTop: '4px'
+              }}>
+                When enabled, customers can enter and apply available coupon codes.
+              </small>
+            </span>
+          </label>
+
+          <p style={{
+            color: '#94a3b8',
+            fontSize: '13px',
+            marginBottom: 0
+          }}>
+            {config.showCouponCode !== false
+              ? 'Coupon field is enabled in the current draft.'
+              : 'Coupon field will be hidden from customers after publishing.'}
+          </p>
+        </div>
       </section>
 
       <section style={sectionStyle}>
@@ -634,6 +685,11 @@ export default function AdminSettings() {
             )}
             <p>{config.upiId}</p>
             <p>{config.paymentInstructions}</p>
+
+            <p>
+              <b>Coupon display:</b>{' '}
+              {config.showCouponCode !== false ? 'Enabled' : 'Hidden'}
+            </p>
 
             <button
               className="button button-primary"
