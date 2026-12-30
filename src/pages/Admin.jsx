@@ -526,7 +526,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           <p>Manage and review customer bookings.</p>
         </div>
 
-        <div className="demo-admin-badge">
+        <div className="admin-badge">
           <Activity size={16} /> ADMIN PANEL
         </div>
       </div>
