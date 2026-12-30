@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, Check, CircleDollarSign, Clock3, Search, Ticket,
   X, Upload, FileSpreadsheet, Download, MessageCircle, ShieldCheck,
-  Settings
+  Settings, Tag
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import QRCode from 'qrcode'
 import { formatINR, eventConfig } from '../data/event'
 import { supabase } from '../supabase'
 import AdminSettings from './AdminSettings'
+import AdminCoupons from './AdminCoupons'
 
 export default function Admin({ bookings, setBookings, onLogout }) {
   const [adminTab, setAdminTab] = useState('bookings')
@@ -516,7 +517,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     b => getStatus(b.status) === 'rejected'
   ).length
 
-  if (adminTab === 'settings') {
+  if (adminTab === 'settings' || adminTab === 'coupons') {
     return (
       <main className="admin-page">
         <button
@@ -526,7 +527,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         >
           ← Back to Admin Dashboard
         </button>
-        <AdminSettings />
+
+        {adminTab === 'settings' ? <AdminSettings /> : <AdminCoupons />}
       </main>
     )
   }
@@ -567,6 +569,13 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           onClick={() => setAdminTab('settings')}
         >
           <Settings size={16} /> Website Customization
+        </button>
+
+        <button
+          className="button button-quiet"
+          onClick={() => setAdminTab('coupons')}
+        >
+          <Tag size={16} /> Coupon Management
         </button>
       </div>
 
