@@ -563,7 +563,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           ← Back to Admin Dashboard
         </button>
 
-        {adminTab === 'settings' ? <AdminSettings /> : <AdminCoupons />}
+        {adminTab === 'settings'   ? <AdminSettings />   : adminTab === 'coupons'     ? <AdminCoupons />     : <AdminGuards />}
       </main>
     )
   }
