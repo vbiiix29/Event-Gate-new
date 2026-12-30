@@ -76,24 +76,48 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     [bookings, query, tab]
   )
 
-   const updateStatus = async (id, status) => {   setSaving(true)   setError('')    try {     if (status === 'Approved') {       const { data, error: dbError } = await supabase.rpc(         'admin_approve_booking_with_ticket',         {           p_reference: id         }       )        if (dbError) throw dbError        if (!data?.ticket_id) {         throw new Error('Approval succeeded but no ticket was returned.')       }        setBookings(old =>         old.map(b =>           b.id === id ? { ...b, status: 'Approved' } : b         )       )        setSelected(null)        alert(         `Booking approved successfully!
-Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error: dbError } = await supabase         .from('bookings')         .update({ status })         .eq('booking_reference', id)        if (dbError) throw dbError        setBookings(old =>         old.map(b => (b.id === id ? { ...b, status } : b))       )        setSelected(null)     }   } catch (err) {     setError(err.message || 'Unable to update booking.')   } finally {     setSaving(false)   } }
+  const updateStatus = async (id, status) => {
     setSaving(true)
     setError('')
 
     try {
-      const { error: dbError } = await supabase
-        .from('bookings')
-        .update({ status })
-        .eq('booking_reference', id)
+      if (status === 'Approved') {
+        const { data, error: dbError } = await supabase.rpc(
+          'admin_approve_booking_with_ticket',
+          { p_reference: id }
+        )
 
-      if (dbError) throw dbError
+        if (dbError) throw dbError
 
-      setBookings(old =>
-        old.map(b => (b.id === id ? { ...b, status } : b))
-      )
+        if (!data?.ticket_id) {
+          throw new Error('No physical ticket was returned.')
+        }
 
-      setSelected(null)
+        setBookings(old =>
+          old.map(b =>
+            b.id === id ? { ...b, status: 'Approved' } : b
+          )
+        )
+
+        setSelected(null)
+
+        alert(
+          `Booking approved successfully!\nTicket ID: ${data.ticket_id}`
+        )
+      } else {
+        const { error: dbError } = await supabase
+          .from('bookings')
+          .update({ status })
+          .eq('booking_reference', id)
+
+        if (dbError) throw dbError
+
+        setBookings(old =>
+          old.map(b => (b.id === id ? { ...b, status } : b))
+        )
+
+        setSelected(null)
+      }
     } catch (err) {
       setError(err.message || 'Unable to update booking.')
     } finally {
@@ -109,9 +133,7 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
 
     if (!file) return
 
-    const validName = /\.(csv|xlsx|xls)$/i.test(file.name)
-
-    if (!validName) {
+    if (!/\.(csv|xlsx|xls)$/i.test(file.name)) {
       setTicketError('Please select a CSV or Excel file.')
       return
     }
@@ -119,28 +141,23 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
     try {
       const buffer = await file.arrayBuffer()
       const workbook = XLSX.read(buffer, { type: 'array' })
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
 
-      if (!firstSheet) {
-        throw new Error('The selected file has no worksheet.')
-      }
+      if (!sheet) throw new Error('No worksheet found.')
 
-      const rawRows = XLSX.utils.sheet_to_json(firstSheet, {
+      const rawRows = XLSX.utils.sheet_to_json(sheet, {
         defval: '',
         raw: false
       })
 
-      if (!rawRows.length) {
-        throw new Error('The selected file is empty.')
-      }
+      if (!rawRows.length) throw new Error('The file is empty.')
 
       const rows = rawRows.map(row => {
         const normalized = {}
 
         Object.keys(row).forEach(key => {
-          normalized[String(key).trim().toLowerCase()] = String(
-            row[key] ?? ''
-          ).trim()
+          normalized[key.trim().toLowerCase()] =
+            String(row[key] ?? '').trim()
         })
 
         return {
@@ -167,16 +184,16 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
       const payloads = rows.map(row => row.qr_payload)
 
       if (new Set(ids).size !== ids.length) {
-        throw new Error('Duplicate ticket IDs found inside this file.')
+        throw new Error('Duplicate ticket IDs found in this file.')
       }
 
       if (new Set(payloads).size !== payloads.length) {
-        throw new Error('Duplicate QR payloads found inside this file.')
+        throw new Error('Duplicate QR payloads found in this file.')
       }
 
       setTicketRows(rows)
     } catch (err) {
-      setTicketError(err.message || 'Unable to read this file.')
+      setTicketError(err.message || 'Unable to read file.')
     }
   }
 
@@ -280,15 +297,13 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
         <div className="table-heading">
           <div>
             <h2><FileSpreadsheet size={20} /> Physical ticket inventory</h2>
-            <p>Upload your existing printed ticket IDs and QR contents.</p>
+            <p>Upload existing printed ticket IDs and QR contents.</p>
           </div>
         </div>
 
         <div style={{ padding: '16px 0' }}>
           <p>
-            Your file must contain columns named
-            <b> ticket_id </b> and <b> qr_payload</b>.
-            The first worksheet will be imported.
+            Required columns: <b>ticket_id</b> and <b>qr_payload</b>.
           </p>
 
           <input
@@ -300,25 +315,14 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
             style={{ display: 'block', width: '100%', margin: '16px 0' }}
           />
 
-          {ticketFile && (
-            <p>
-              Selected file: <b>{ticketFile.name}</b>
-            </p>
-          )}
+          {ticketFile && <p>Selected: <b>{ticketFile.name}</b></p>}
 
           {ticketRows.length > 0 && (
-            <p>
-              <b>{ticketRows.length}</b> valid ticket rows ready to import.
-            </p>
+            <p><b>{ticketRows.length}</b> valid rows ready to import.</p>
           )}
 
-          {ticketError && (
-            <p className="form-error">{ticketError}</p>
-          )}
-
-          {ticketMessage && (
-            <p style={{ marginTop: '12px' }}>{ticketMessage}</p>
-          )}
+          {ticketError && <p className="form-error">{ticketError}</p>}
+          {ticketMessage && <p>{ticketMessage}</p>}
 
           <button
             className="button button-primary"
@@ -326,7 +330,7 @@ Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error:
             onClick={uploadTickets}
           >
             <Upload size={16} />
-            {ticketLoading ? 'Uploading tickets...' : 'Import physical tickets'}
+            {ticketLoading ? 'Uploading...' : 'Import physical tickets'}
           </button>
         </div>
       </section>
