@@ -50,28 +50,28 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [coupon, setCoupon] = useState(null)
   const [couponLoading, setCouponLoading] = useState(false)
 
+  // Load published settings using the secure public RPC.
   useEffect(() => {
     let active = true
 
     const loadPublishedSettings = async () => {
-      const { data, error: settingsError } = await supabase
-        .from('event_site_settings')
-        .select('published_config')
-        .eq('id', 1)
-        .single()
+      const { data, error: settingsError } = await supabase.rpc(
+        'get_public_event_settings'
+      )
 
       if (settingsError) {
-        console.error('Unable to load published event settings:', settingsError)
+        console.error('Unable to load published settings:', settingsError)
         return
       }
 
-      if (active && data?.published_config) {
+      if (active && data) {
         setLiveConfig({
           ...fallbackEvent,
           showCouponCode: true,
-          ...data.published_config,
-          packages: Array.isArray(data.published_config.packages)
-            ? data.published_config.packages
+          bookingEnabled: true,
+          ...data,
+          packages: Array.isArray(data.packages)
+            ? data.packages
             : fallbackPackages
         })
       }
@@ -376,11 +376,16 @@ export default function Home({ bookings, setBookings, setPage }) {
       <section
         className="hero"
         id="home"
-        style={liveConfig.bannerUrl ? {
-          backgroundImage: `linear-gradient(90deg, rgba(5,8,18,.88), rgba(5,8,18,.45)), url("${liveConfig.bannerUrl}")`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center'
-        } : undefined}
+        style={{
+          ...(liveConfig.bannerUrl ? {
+            backgroundImage: `linear-gradient(90deg, rgba(5,8,18,.88), rgba(5,8,18,.45)), url("${liveConfig.bannerUrl}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center'
+          } : {}),
+          ...(liveConfig.accent ? {
+            '--accent': liveConfig.accent
+          } : {})
+        }}
       >
         <div className="hero-glow" />
 
