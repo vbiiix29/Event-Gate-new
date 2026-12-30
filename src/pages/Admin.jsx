@@ -12,7 +12,7 @@ import {
 import { formatINR } from '../data/event'
 import { supabase } from '../supabase'
 
-export default function Admin({ bookings, setBookings }) {
+export default function Admin({ bookings, setBookings, onLogout }) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -74,6 +74,12 @@ export default function Admin({ bookings, setBookings }) {
   return (
     <main className="admin-page">
       <div className="admin-header">
+        <button
+  className="button button-quiet"
+  onClick={onLogout}
+>
+  Logout
+</button>
         <div>
           <span className="eyebrow">EVENT CONTROL CENTRE</span>
           <h1>Overview<span>.</span></h1>
