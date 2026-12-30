@@ -14,6 +14,8 @@ import AdminCoupons from './AdminCoupons'
 
 export default function Admin({ bookings, setBookings, onLogout }) {
   const [adminTab, setAdminTab] = useState('bookings')
+  const [liveConfig, setLiveConfig] = useState(eventConfig)
+
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -30,6 +32,36 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [ticketLoading, setTicketLoading] = useState(false)
   const [approvedTicket, setApprovedTicket] = useState(null)
   const [ticketActionLoading, setTicketActionLoading] = useState(false)
+
+  // Load the latest published event customization.
+  useEffect(() => {
+    let active = true
+
+    const loadEventSettings = async () => {
+      const { data, error } = await supabase
+        .from('event_site_settings')
+        .select('published_config')
+        .eq('id', 1)
+        .maybeSingle()
+
+      if (
+        active &&
+        !error &&
+        data?.published_config
+      ) {
+        setLiveConfig({
+          ...eventConfig,
+          ...data.published_config
+        })
+      }
+    }
+
+    loadEventSettings()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -269,6 +301,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
+  // Generate ticket using the latest published customization.
   const createTicketImage = async ticket => {
     const qrImage = await QRCode.toDataURL(ticket.qrPayload, {
       width: 420,
@@ -285,24 +318,24 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     ctx.fillStyle = '#101827'
     ctx.fillRect(0, 0, 1200, 1500)
 
-    ctx.fillStyle = eventConfig.accent || '#70e1ff'
+    ctx.fillStyle = liveConfig.accent || '#70e1ff'
     ctx.fillRect(0, 0, 1200, 18)
 
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
     ctx.font = 'bold 42px Arial'
-    ctx.fillText(eventConfig.brandName, 600, 100)
+    ctx.fillText(liveConfig.brandName || '', 600, 100)
 
     ctx.font = 'bold 64px Arial'
-    ctx.fillText(eventConfig.eventName, 600, 205, 1080)
+    ctx.fillText(liveConfig.eventName || '', 600, 205, 1080)
 
     ctx.font = '30px Arial'
     ctx.fillStyle = '#b9c6d8'
-    ctx.fillText(eventConfig.date, 600, 275)
-    ctx.fillText(eventConfig.time, 600, 325)
+    ctx.fillText(liveConfig.date || '', 600, 275)
+    ctx.fillText(liveConfig.time || '', 600, 325)
 
     ctx.font = '28px Arial'
-    ctx.fillText(eventConfig.venue, 600, 380, 1080)
+    ctx.fillText(liveConfig.venue || '', 600, 380, 1080)
 
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(75, 440, 1050, 2)
@@ -317,10 +350,10 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
     ctx.fillStyle = '#ffffff'
     ctx.font = 'bold 42px Arial'
-    ctx.fillText(ticket.name, 110, 570, 980)
-    ctx.fillText(ticket.packageName, 110, 690, 980)
-    ctx.fillText(ticket.bookingReference, 110, 810, 980)
-    ctx.fillText(ticket.ticketId, 110, 930, 980)
+    ctx.fillText(ticket.name || '', 110, 570, 980)
+    ctx.fillText(ticket.packageName || '', 110, 690, 980)
+    ctx.fillText(ticket.bookingReference || '', 110, 810, 980)
+    ctx.fillText(ticket.ticketId || '', 110, 930, 980)
 
     const qr = new Image()
 
@@ -369,6 +402,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
+  // WhatsApp message using the latest published customization.
   const openWhatsAppMessage = () => {
     if (!approvedTicket) return
 
@@ -380,10 +414,10 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
     const message =
       `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
-      `Event: ${eventConfig.eventName}\n` +
-      `Date: ${eventConfig.date}\n` +
-      `Time: ${eventConfig.time}\n` +
-      `Venue: ${eventConfig.venue}\n` +
+      `Event: ${liveConfig.eventName || ''}\n` +
+      `Date: ${liveConfig.date || ''}\n` +
+      `Time: ${liveConfig.time || ''}\n` +
+      `Venue: ${liveConfig.venue || ''}\n` +
       `Package: ${approvedTicket.packageName}\n` +
       `Booking Reference: ${approvedTicket.bookingReference}\n` +
       `Ticket ID: ${approvedTicket.ticketId}\n\n` +
