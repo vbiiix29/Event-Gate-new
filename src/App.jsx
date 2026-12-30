@@ -37,6 +37,7 @@ export default function App() {
       amount: b.amount,
       utr: b.utr || '',
       proofName: b.proof_file_name || '',
+      proofFilePath: b.proof_file_path || '',
       status: b.status,
       createdAt: b.created_at
     })))
@@ -76,6 +77,7 @@ export default function App() {
 
       if (mounted) {
         setSession(data.session)
+
         try {
           await checkAdmin(data.session)
         } catch (err) {
@@ -91,6 +93,7 @@ export default function App() {
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, newSession) => {
         setSession(newSession)
+
         if (!newSession) {
           setAdmin(false)
           setBookings([])
@@ -226,11 +229,11 @@ export default function App() {
             </div>
           </main>
         ) : (
-         <Admin
-  bookings={bookings}
-  setBookings={setBookings}
-  onLogout={logout}
-/>
+          <Admin
+            bookings={bookings}
+            setBookings={setBookings}
+            onLogout={logout}
+          />
         )
       )}
 
