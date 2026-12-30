@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   CalendarDays,
@@ -11,7 +11,7 @@ import {
   Users
 } from 'lucide-react'
 
-import { eventConfig, packages, formatINR } from '../data/event'
+import { eventConfig as fallbackEvent, packages as fallbackPackages, formatINR } from '../data/event'
 import PackageCard from '../components/PackageCard'
 import { supabase } from '../supabase'
 
@@ -20,6 +20,12 @@ const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
 const maxFileSize = 2 * 1024 * 1024
 
 export default function Home({ bookings, setBookings, setPage }) {
+  const [liveConfig, setLiveConfig] = useState({
+    ...fallbackEvent,
+    packages: fallbackPackages,
+    bookingEnabled: true
+  })
+
   const [selected, setSelected] = useState('single')
   const [groupSize, setGroupSize] = useState(5)
   const [customer, setCustomer] = useState(blankCustomer)
@@ -32,15 +38,61 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const chosen = packages.find(p => p.id === selected)
+  useEffect(() => {
+    let active = true
 
-  const price = useMemo(
-    () =>
-      selected === 'group'
-        ? Math.ceil((7999 / 10) * groupSize / 100) * 100 - 1
-        : chosen.price,
-    [selected, groupSize, chosen.price]
+    const loadPublishedSettings = async () => {
+      const { data, error: settingsError } = await supabase
+        .from('event_site_settings')
+        .select('published_config')
+        .eq('id', 1)
+        .single()
+
+      if (settingsError) {
+        console.error('Unable to load published event settings:', settingsError)
+        return
+      }
+
+      if (active && data?.published_config) {
+        setLiveConfig({
+          ...fallbackEvent,
+          ...data.published_config,
+          packages: Array.isArray(data.published_config.packages)
+            ? data.published_config.packages
+            : fallbackPackages
+        })
+      }
+    }
+
+    loadPublishedSettings()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const packages = useMemo(
+    () => (liveConfig.packages || []).filter(item => item.enabled !== false),
+    [liveConfig.packages]
   )
+
+  const chosen = packages.find(item => item.id === selected) || packages[0]
+
+  useEffect(() => {
+    if (chosen && chosen.id !== selected) {
+      setSelected(chosen.id)
+    }
+  }, [chosen, selected])
+
+  const price = useMemo(() => {
+    if (!chosen) return 0
+
+    if (chosen.id === 'group') {
+      return Math.ceil((Number(chosen.price) / 10 * groupSize) / 100) * 100 - 1
+    }
+
+    return Number(chosen.price) || 0
+  }, [chosen, groupSize])
 
   const update = e =>
     setCustomer(old => ({
@@ -52,6 +104,16 @@ export default function Home({ bookings, setBookings, setPage }) {
     }))
 
   const startDetails = () => {
+    if (!liveConfig.bookingEnabled) {
+      setError('Bookings are currently closed.')
+      return
+    }
+
+    if (!chosen) {
+      setError('No booking packages are currently available.')
+      return
+    }
+
     setError('')
     setStep('details')
     document.getElementById('booking')?.scrollIntoView({
@@ -110,6 +172,16 @@ export default function Home({ bookings, setBookings, setPage }) {
 
     if (submitting) return
 
+    if (!liveConfig.bookingEnabled) {
+      setError('Bookings are currently closed.')
+      return
+    }
+
+    if (!chosen) {
+      setError('This package is no longer available.')
+      return
+    }
+
     if (!utr.trim() && !proofFile) {
       setError('Enter a UTR number or select a payment screenshot.')
       return
@@ -125,7 +197,6 @@ export default function Home({ bookings, setBookings, setPage }) {
         .slice(0, 12)
         .toUpperCase()}`
 
-      // Upload screenshot to private Supabase Storage
       if (proofFile) {
         const extension = proofFile.type === 'image/jpeg'
           ? 'jpg'
@@ -151,8 +222,8 @@ export default function Home({ bookings, setBookings, setPage }) {
         phone: customer.phone,
         email: customer.email.trim(),
         packageName: chosen.name,
-        packageId: selected,
-        groupSize: selected === 'group' ? groupSize : null,
+        packageId: chosen.id,
+        groupSize: chosen.id === 'group' ? groupSize : null,
         amount: price,
         utr: utr.trim(),
         proofName,
@@ -167,7 +238,7 @@ export default function Home({ bookings, setBookings, setPage }) {
           customer_name: booking.name,
           phone: booking.phone,
           email: booking.email || null,
-          package_id: selected,
+          package_id: chosen.id,
           package_name: chosen.name,
           group_size: booking.groupSize,
           amount: price,
@@ -186,7 +257,6 @@ export default function Home({ bookings, setBookings, setPage }) {
     } catch (err) {
       console.error('Booking error:', err)
 
-      // Remove uploaded file if booking creation failed
       if (uploadedPath) {
         await supabase.storage
           .from('payment-proofs')
@@ -210,24 +280,46 @@ export default function Home({ bookings, setBookings, setPage }) {
     setError('')
   }
 
+  const eventTitle = liveConfig.eventName || 'Event'
+  const titleParts = eventTitle.trim().split(/\s+/)
+  const eventAddress = [liveConfig.venue, liveConfig.address, liveConfig.city]
+    .filter(Boolean)
+    .join(', ')
+
   return (
     <>
-      <section className="hero" id="home">
+      <section
+        className="hero"
+        id="home"
+        style={liveConfig.bannerUrl ? {
+          backgroundImage: `linear-gradient(90deg, rgba(5,8,18,.88), rgba(5,8,18,.45)), url("${liveConfig.bannerUrl}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center'
+        } : undefined}
+      >
         <div className="hero-glow" />
 
         <div className="hero-content">
+          {liveConfig.logoUrl && (
+            <img
+              src={liveConfig.logoUrl}
+              alt={liveConfig.brandName || 'Event logo'}
+              style={{ maxWidth: 150, maxHeight: 75, objectFit: 'contain', marginBottom: 20 }}
+            />
+          )}
+
           <div className="eyebrow">
             <span className="live-dot" />
-            THE NEXT GREAT NIGHT STARTS HERE
+            {liveConfig.brandName || 'EVENT GATE'}
           </div>
 
           <h1>
-            {eventConfig.eventName.split(' ').slice(0, -1).join(' ')}{' '}
-            <em>{eventConfig.eventName.split(' ').at(-1)}</em>
+            {titleParts.slice(0, -1).join(' ')}{' '}
+            <em>{titleParts.at(-1)}</em>
           </h1>
 
           <p className="hero-lede">
-            {eventConfig.tagline} {eventConfig.description}
+            {liveConfig.tagline} {liveConfig.description}
           </p>
 
           <div className="hero-actions">
@@ -251,9 +343,11 @@ export default function Home({ bookings, setBookings, setPage }) {
           </div>
 
           <div className="event-facts">
-            <span><CalendarDays />{eventConfig.date}</span>
-            <span><Clock3 />{eventConfig.time}</span>
-            <span><MapPin />{eventConfig.city}</span>
+            {liveConfig.date && <span><CalendarDays />{liveConfig.date}</span>}
+            {liveConfig.time && <span><Clock3 />{liveConfig.time}</span>}
+            {(liveConfig.city || liveConfig.venue) && (
+              <span><MapPin />{liveConfig.city || liveConfig.venue}</span>
+            )}
           </div>
         </div>
 
@@ -266,7 +360,7 @@ export default function Home({ bookings, setBookings, setPage }) {
             <span>MEMORIES</span>
           </div>
           <div className="hero-side-note">
-            CURATED EXPERIENCES · 2026
+            CURATED EXPERIENCES
           </div>
         </div>
       </section>
@@ -288,20 +382,30 @@ export default function Home({ bookings, setBookings, setPage }) {
           </div>
         </div>
 
+        {!liveConfig.bookingEnabled && (
+          <p className="form-error">
+            Bookings are currently closed. Please check again later.
+          </p>
+        )}
+
         {step === 'packages' && (
           <>
-            <div className="package-grid">
-              {packages.map(item => (
-                <PackageCard
-                  key={item.id}
-                  item={item}
-                  selected={selected === item.id}
-                  onSelect={() => setSelected(item.id)}
-                />
-              ))}
-            </div>
+            {packages.length > 0 ? (
+              <div className="package-grid">
+                {packages.map(item => (
+                  <PackageCard
+                    key={item.id}
+                    item={item}
+                    selected={selected === item.id}
+                    onSelect={() => setSelected(item.id)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p>No booking packages are currently available.</p>
+            )}
 
-            {selected === 'group' && (
+            {chosen?.id === 'group' && (
               <div className="group-picker">
                 <div>
                   <b>Group size</b>
@@ -328,34 +432,37 @@ export default function Home({ bookings, setBookings, setPage }) {
               </div>
             )}
 
-            <div className="order-strip">
-              <div>
-                <span className="muted-label">YOUR SELECTION</span>
-                <b>
-                  {chosen.name}{' '}
-                  {selected === 'group' ? `· ${groupSize} people` : ''}
-                </b>
-                <small>
-                  All applicable charges are included in the displayed amount.
-                </small>
-              </div>
+            {chosen && (
+              <div className="order-strip">
+                <div>
+                  <span className="muted-label">YOUR SELECTION</span>
+                  <b>
+                    {chosen.name}{' '}
+                    {chosen.id === 'group' ? `· ${groupSize} people` : ''}
+                  </b>
+                  <small>
+                    All applicable charges are included in the displayed amount.
+                  </small>
+                </div>
 
-              <div className="order-total">
-                <span>Total</span>
-                <strong>₹{formatINR(price)}</strong>
-              </div>
+                <div className="order-total">
+                  <span>Total</span>
+                  <strong>{liveConfig.currency || '₹'}{formatINR(price)}</strong>
+                </div>
 
-              <button
-                className="button button-primary"
-                onClick={startDetails}
-              >
-                Continue <ArrowRight size={17} />
-              </button>
-            </div>
+                <button
+                  className="button button-primary"
+                  onClick={startDetails}
+                  disabled={!liveConfig.bookingEnabled}
+                >
+                  Continue <ArrowRight size={17} />
+                </button>
+              </div>
+            )}
           </>
         )}
 
-        {step === 'details' && (
+        {step === 'details' && chosen && (
           <div className="form-panel">
             <button
               className="text-back"
@@ -373,9 +480,9 @@ export default function Home({ bookings, setBookings, setPage }) {
             <div className="selected-summary">
               <span>
                 {chosen.name}
-                {selected === 'group' ? ` · ${groupSize} people` : ''}
+                {chosen.id === 'group' ? ` · ${groupSize} people` : ''}
               </span>
-              <b>₹{formatINR(price)}</b>
+              <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
             </div>
 
             <form onSubmit={submitDetails} className="form-grid">
@@ -434,7 +541,7 @@ export default function Home({ bookings, setBookings, setPage }) {
           </div>
         )}
 
-        {step === 'payment' && (
+        {step === 'payment' && chosen && (
           <div className="form-panel">
             <button
               className="text-back"
@@ -445,23 +552,53 @@ export default function Home({ bookings, setBookings, setPage }) {
 
             <div className="form-heading">
               <span className="step-label">STEP 02 / 02</span>
-             <h3>Payment details</h3>
-<p>Submit your payment details for verification by our team.</p>
+              <h3>Payment details</h3>
+              <p>Submit your payment details for verification by our team.</p>
             </div>
 
             <div className="payment-demo">
               <div className="payment-amount">
                 <span>PAYMENT AMOUNT</span>
-                <strong>₹{formatINR(price)}</strong>
+                <strong>{liveConfig.currency || '₹'}{formatINR(price)}</strong>
                 <small>{chosen.name}</small>
               </div>
 
               <div className="qr-placeholder">
-                <Ticket size={34} />
-                <b>PAYMENT QR</b>
-                <small>Add your approved payment QR image later.</small>
+                {liveConfig.paymentQrUrl ? (
+                  <img
+                    src={liveConfig.paymentQrUrl}
+                    alt="Event payment QR code"
+                    style={{ width: '100%', maxWidth: 220, height: 'auto', objectFit: 'contain' }}
+                  />
+                ) : (
+                  <>
+                    <Ticket size={34} />
+                    <b>PAYMENT QR</b>
+                    <small>Payment QR has not been configured yet.</small>
+                  </>
+                )}
+
+                {liveConfig.upiId && <b>UPI ID: {liveConfig.upiId}</b>}
               </div>
             </div>
+
+            {liveConfig.paymentInstructions && (
+              <p className="demo-warning">
+                {liveConfig.paymentInstructions}
+              </p>
+            )}
+
+            {eventAddress && (
+              <p className="demo-warning">
+                Venue: {eventAddress}
+              </p>
+            )}
+
+            {liveConfig.bookingInstructions && (
+              <p className="demo-warning">
+                {liveConfig.bookingInstructions}
+              </p>
+            )}
 
             <form onSubmit={submitDemo} className="form-grid">
               <label className="field full">
@@ -502,11 +639,9 @@ export default function Home({ bookings, setBookings, setPage }) {
               <button
                 className="button button-primary full"
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !liveConfig.bookingEnabled}
               >
-                {submitting
-                  ? 'Submitting booking...'
-                  : 'Submit booking'}
+                {submitting ? 'Submitting booking...' : 'Submit booking'}
                 {!submitting && <ArrowRight size={17} />}
               </button>
             </form>
@@ -541,7 +676,7 @@ export default function Home({ bookings, setBookings, setPage }) {
 
             <div className="selected-summary">
               <span>{latest.packageName}</span>
-              <b>₹{formatINR(latest.amount)}</b>
+              <b>{liveConfig.currency || '₹'}{formatINR(latest.amount)}</b>
             </div>
 
             <div className="status-pill pending">
