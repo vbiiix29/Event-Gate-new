@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowRight, CalendarDays, CheckCircle2, Clock3, MapPin, ShieldCheck, Ticket, Users } from 'lucide-react'
 import { eventConfig, packages, formatINR } from '../data/event'
 import PackageCard from '../components/PackageCard'
+import { supabase } from '../supabase'
 
 const blankCustomer = { name: '', phone: '', email: '' }
 
@@ -26,7 +27,7 @@ export default function Home({ bookings, setBookings, setPage }) {
     if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) return setError('Enter a valid email address or leave it blank.')
     setError(''); setStep('payment')
   }
-  const submitDemo = e => {
+   const submitDemo = async (e) => {   e.preventDefault()   setError('')    if (!utr.trim() && !proofName) {     setError('Enter a UTR number or select a payment screenshot.')     return   }    try {     const reference = `EG-${crypto.randomUUID()       .replace(/-/g, '')       .slice(0, 12)       .toUpperCase()}`      const booking = {       id: reference,       name: customer.name.trim().toUpperCase(),       phone: customer.phone,       email: customer.email.trim(),       packageName: chosen.name,       packageId: selected,       groupSize: selected === 'group' ? groupSize : null,       amount: price,       utr: utr.trim(),       proofName,       status: 'Pending verification',       createdAt: new Date().toLocaleString('en-IN')     }      const { error: dbError } = await supabase       .from('bookings')       .insert({         booking_reference: reference,         customer_name: booking.name,         phone: booking.phone,         email: booking.email || null,         package_id: selected,         package_name: chosen.name,         group_size: booking.groupSize,         amount: price,         utr: booking.utr || null,         proof_file_name: proofName || null,         status: 'Pending verification'       })      if (dbError) throw dbError      setBookings([booking, ...bookings])     setLatest(booking)     setStep('success')     setError('')    } catch (err) {     console.error('Booking error:', err)     setError(       err.message || 'Unable to save booking. Please try again.'     )   } }
     e.preventDefault()
     if (!utr.trim() && !proofName) return setError('For this demo, enter a UTR/reference or choose a screenshot file.')
     const reference = `EG-${Date.now().toString(36).toUpperCase()}`
