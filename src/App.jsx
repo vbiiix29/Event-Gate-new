@@ -226,21 +226,11 @@ export default function App() {
             </div>
           </main>
         ) : (
-          <>
-            <div className="admin-page">
-              <button
-                className="button button-quiet"
-                onClick={logout}
-              >
-                Logout
-              </button>
-            </div>
-
-            <Admin
-              bookings={bookings}
-              setBookings={setBookings}
-            />
-          </>
+         <Admin
+  bookings={bookings}
+  setBookings={setBookings}
+  onLogout={logout}
+/>
         )
       )}
 
