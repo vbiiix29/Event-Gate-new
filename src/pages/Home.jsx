@@ -17,7 +17,7 @@ import { supabase } from '../supabase'
 
 const blankCustomer = { name: '', phone: '', email: '' }
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
-const maxFileSize = 5 * 1024 * 1024
+const maxFileSize = 2 * 1024 * 1024
 
 export default function Home({ bookings, setBookings, setPage }) {
   const [selected, setSelected] = useState('single')
