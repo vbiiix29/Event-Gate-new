@@ -2,6 +2,13 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 
+const getLocalDateTime = (date = new Date()) => {
+  const offset = date.getTimezoneOffset() * 60000
+  return new Date(date.getTime() - offset)
+    .toISOString()
+    .slice(0, 16)
+}
+
 export default function AdminGuards() {
   const [guards, setGuards] = useState([])
   const [name, setName] = useState('')
@@ -27,6 +34,24 @@ export default function AdminGuards() {
 
   const createGuard = async e => {
     e.preventDefault()
+
+    if (!name.trim()) {
+      setError('Enter the guard name.')
+      return
+    }
+
+    if (!expiry) {
+      setError('Select an expiry date and time.')
+      return
+    }
+
+    const expiryDate = new Date(expiry)
+
+    if (Number.isNaN(expiryDate.getTime()) || expiryDate <= new Date()) {
+      setError('Expiry must be a valid future date and time.')
+      return
+    }
+
     setLoading(true)
     setError('')
     setMessage('')
@@ -39,13 +64,15 @@ export default function AdminGuards() {
           body: {
             action: 'create',
             guard_name: name.trim(),
-            expires_at: new Date(expiry).toISOString()
+            expires_at: expiryDate.toISOString()
           }
         }
       )
 
       if (error) throw error
-      if (!data?.success) throw new Error(data?.error || 'Guard creation failed.')
+      if (!data?.success) {
+        throw new Error(data?.error || 'Guard creation failed.')
+      }
 
       setCreatedGuard(data.guard)
       setName('')
@@ -77,7 +104,9 @@ export default function AdminGuards() {
       )
 
       if (error) throw error
-      if (!data?.success) throw new Error(data?.error || 'Revocation failed.')
+      if (!data?.success) {
+        throw new Error(data?.error || 'Revocation failed.')
+      }
 
       setMessage(`Access revoked for ${guard.guard_name}.`)
       await loadGuards()
@@ -100,10 +129,15 @@ export default function AdminGuards() {
         </div>
       </div>
 
-      <form onSubmit={createGuard} className="form-grid" style={{ padding: 18 }}>
+      <form
+        onSubmit={createGuard}
+        className="form-grid"
+        style={{ padding: 18 }}
+      >
         <label className="field full">
           Guard name
           <input
+            type="text"
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder="Enter guard name"
@@ -113,12 +147,30 @@ export default function AdminGuards() {
         </label>
 
         <label className="field full">
-          Account expiry date and time
+          Account expiry date
           <input
-            type="datetime-local"
-            value={expiry}
-            onChange={e => setExpiry(e.target.value)}
-            min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+            type="date"
+            value={expiry.slice(0, 10)}
+            min={getLocalDateTime().slice(0, 10)}
+            onChange={e => {
+              const date = e.target.value
+              const time = expiry.slice(11, 16) || '23:59'
+              setExpiry(date ? `${date}T${time}` : '')
+            }}
+            required
+          />
+        </label>
+
+        <label className="field full">
+          Account expiry time
+          <input
+            type="time"
+            value={expiry.slice(11, 16)}
+            onChange={e => {
+              const date = expiry.slice(0, 10)
+              const time = e.target.value
+              setExpiry(date ? `${date}T${time}` : '')
+            }}
             required
           />
         </label>
@@ -153,9 +205,10 @@ export default function AdminGuards() {
           </code>
           <p>
             <b>Expires:</b>{' '}
-            {new Date(createdGuard.expires_at).toLocaleString()}
+            {new Date(createdGuard.expires_at).toLocaleString('en-IN')}
           </p>
           <button
+            type="button"
             className="button button-quiet"
             onClick={() => {
               navigator.clipboard.writeText(
@@ -190,13 +243,20 @@ export default function AdminGuards() {
                   <tr key={guard.id}>
                     <td><b>{guard.guard_name}</b></td>
                     <td className="mono">{guard.guard_code}</td>
-                    <td>{new Date(guard.expires_at).toLocaleString()}</td>
                     <td>
-                      {isActive(guard) ? 'Active' : guard.revoked_at ? 'Revoked' : 'Expired'}
+                      {new Date(guard.expires_at).toLocaleString('en-IN')}
+                    </td>
+                    <td>
+                      {isActive(guard)
+                        ? 'Active'
+                        : guard.revoked_at
+                          ? 'Revoked'
+                          : 'Expired'}
                     </td>
                     <td>
                       {isActive(guard) ? (
                         <button
+                          type="button"
                           className="button button-danger"
                           disabled={loading}
                           onClick={() => revokeGuard(guard)}
