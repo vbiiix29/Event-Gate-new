@@ -7,8 +7,11 @@ import {
   Clock3,
   Search,
   Ticket,
-  X
+  X,
+  Upload,
+  FileSpreadsheet
 } from 'lucide-react'
+import * as XLSX from 'xlsx'
 import { formatINR } from '../data/event'
 import { supabase } from '../supabase'
 
@@ -21,6 +24,12 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [proofUrl, setProofUrl] = useState('')
   const [proofLoading, setProofLoading] = useState(false)
   const [proofError, setProofError] = useState('')
+
+  const [ticketFile, setTicketFile] = useState(null)
+  const [ticketRows, setTicketRows] = useState([])
+  const [ticketError, setTicketError] = useState('')
+  const [ticketMessage, setTicketMessage] = useState('')
+  const [ticketLoading, setTicketLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -91,6 +100,119 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
+  const handleTicketFile = async file => {
+    setTicketFile(file || null)
+    setTicketRows([])
+    setTicketError('')
+    setTicketMessage('')
+
+    if (!file) return
+
+    const validName = /\.(csv|xlsx|xls)$/i.test(file.name)
+
+    if (!validName) {
+      setTicketError('Please select a CSV or Excel file.')
+      return
+    }
+
+    try {
+      const buffer = await file.arrayBuffer()
+      const workbook = XLSX.read(buffer, { type: 'array' })
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
+
+      if (!firstSheet) {
+        throw new Error('The selected file has no worksheet.')
+      }
+
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, {
+        defval: '',
+        raw: false
+      })
+
+      if (!rawRows.length) {
+        throw new Error('The selected file is empty.')
+      }
+
+      const rows = rawRows.map(row => {
+        const normalized = {}
+
+        Object.keys(row).forEach(key => {
+          normalized[String(key).trim().toLowerCase()] = String(
+            row[key] ?? ''
+          ).trim()
+        })
+
+        return {
+          ticket_id: normalized.ticket_id || '',
+          qr_payload: normalized.qr_payload || ''
+        }
+      })
+
+      const invalidRow = rows.findIndex(
+        row => !row.ticket_id || !row.qr_payload
+      )
+
+      if (invalidRow !== -1) {
+        throw new Error(
+          `Row ${invalidRow + 2} is missing ticket_id or qr_payload.`
+        )
+      }
+
+      if (rows.length > 10000) {
+        throw new Error('Maximum 10,000 tickets per upload.')
+      }
+
+      const ids = rows.map(row => row.ticket_id.toUpperCase())
+      const payloads = rows.map(row => row.qr_payload)
+
+      if (new Set(ids).size !== ids.length) {
+        throw new Error('Duplicate ticket IDs found inside this file.')
+      }
+
+      if (new Set(payloads).size !== payloads.length) {
+        throw new Error('Duplicate QR payloads found inside this file.')
+      }
+
+      setTicketRows(rows)
+    } catch (err) {
+      setTicketError(err.message || 'Unable to read this file.')
+    }
+  }
+
+  const uploadTickets = async () => {
+    if (!ticketRows.length || !ticketFile || ticketLoading) return
+
+    setTicketLoading(true)
+    setTicketError('')
+    setTicketMessage('')
+
+    try {
+      const { data, error: rpcError } = await supabase.rpc(
+        'admin_import_physical_tickets',
+        {
+          p_tickets: ticketRows,
+          p_upload_batch: ticketFile.name
+        }
+      )
+
+      if (rpcError) throw rpcError
+
+      setTicketMessage(
+        `Upload complete. ${data.inserted} tickets added, ${data.duplicates} duplicates skipped, out of ${data.total} rows.`
+      )
+
+      setTicketRows([])
+      setTicketFile(null)
+
+      const input = document.getElementById('physical-ticket-file')
+      if (input) input.value = ''
+    } catch (err) {
+      setTicketError(err.message || 'Ticket upload failed.')
+    } finally {
+      setTicketLoading(false)
+    }
+  }
+
   const pending = bookings.filter(
     b => b.status === 'Pending verification'
   ).length
@@ -152,6 +274,61 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           <small>Approved booking amount</small>
         </div>
       </div>
+
+      <section className="admin-table-card">
+        <div className="table-heading">
+          <div>
+            <h2><FileSpreadsheet size={20} /> Physical ticket inventory</h2>
+            <p>Upload your existing printed ticket IDs and QR contents.</p>
+          </div>
+        </div>
+
+        <div style={{ padding: '16px 0' }}>
+          <p>
+            Your file must contain columns named
+            <b> ticket_id </b> and <b> qr_payload</b>.
+            The first worksheet will be imported.
+          </p>
+
+          <input
+            id="physical-ticket-file"
+            type="file"
+            accept=".csv,.xlsx,.xls"
+            disabled={ticketLoading}
+            onChange={e => handleTicketFile(e.target.files?.[0])}
+            style={{ display: 'block', width: '100%', margin: '16px 0' }}
+          />
+
+          {ticketFile && (
+            <p>
+              Selected file: <b>{ticketFile.name}</b>
+            </p>
+          )}
+
+          {ticketRows.length > 0 && (
+            <p>
+              <b>{ticketRows.length}</b> valid ticket rows ready to import.
+            </p>
+          )}
+
+          {ticketError && (
+            <p className="form-error">{ticketError}</p>
+          )}
+
+          {ticketMessage && (
+            <p style={{ marginTop: '12px' }}>{ticketMessage}</p>
+          )}
+
+          <button
+            className="button button-primary"
+            disabled={!ticketRows.length || ticketLoading}
+            onClick={uploadTickets}
+          >
+            <Upload size={16} />
+            {ticketLoading ? 'Uploading tickets...' : 'Import physical tickets'}
+          </button>
+        </div>
+      </section>
 
       <section className="admin-table-card">
         <div className="table-heading">
