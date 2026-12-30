@@ -11,6 +11,7 @@ import { formatINR, eventConfig } from '../data/event'
 import { supabase } from '../supabase'
 import AdminSettings from './AdminSettings'
 import AdminCoupons from './AdminCoupons'
+import AdminGuards from './AdminGuards'
 
 export default function Admin({ bookings, setBookings, onLogout }) {
   const [adminTab, setAdminTab] = useState('bookings')
