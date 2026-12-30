@@ -336,8 +336,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                   {selected === 'group' ? `· ${groupSize} people` : ''}
                 </b>
                 <small>
-                  Taxes or additional charges, if any, will be shown
-                  before real payment integration.
+                  All applicable charges are included in the displayed amount.
                 </small>
               </div>
 
@@ -446,8 +445,8 @@ export default function Home({ bookings, setBookings, setPage }) {
 
             <div className="form-heading">
               <span className="step-label">STEP 02 / 02</span>
-              <h3>Payment details</h3>
-              <p>This is a payment submission flow. Payment is not automatically verified.</p>
+             <h3>Payment details</h3>
+<p>Submit your payment details for verification by our team.</p>
             </div>
 
             <div className="payment-demo">
@@ -459,7 +458,7 @@ export default function Home({ bookings, setBookings, setPage }) {
 
               <div className="qr-placeholder">
                 <Ticket size={34} />
-                <b>UPI QR PLACEHOLDER</b>
+                <b>PAYMENT QR</b>
                 <small>Add your approved payment QR image later.</small>
               </div>
             </div>
