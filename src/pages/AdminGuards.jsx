@@ -2,21 +2,21 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 
-const getLocalDateTime = (date = new Date()) => {
-  const offset = date.getTimezoneOffset() * 60000
-  return new Date(date.getTime() - offset)
-    .toISOString()
-    .slice(0, 16)
-}
-
 export default function AdminGuards() {
   const [guards, setGuards] = useState([])
   const [name, setName] = useState('')
   const [expiry, setExpiry] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [createdGuard, setCreatedGuard] = useState(null)
+
+  const getLocalDateTime = () => {
+    const date = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    return date.toISOString().slice(0, 16)
+  }
 
   const loadGuards = async () => {
     const { data, error } = await supabase
@@ -34,28 +34,28 @@ export default function AdminGuards() {
 
   const createGuard = async e => {
     e.preventDefault()
+    setError('')
+    setMessage('')
+    setCreatedGuard(null)
 
-    if (!name.trim()) {
-      setError('Enter the guard name.')
+    if (password.length < 8) {
+      setError('Password must contain at least 8 characters.')
       return
     }
 
-    if (!expiry) {
-      setError('Select an expiry date and time.')
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.')
       return
     }
 
     const expiryDate = new Date(expiry)
 
-    if (Number.isNaN(expiryDate.getTime()) || expiryDate <= new Date()) {
-      setError('Expiry must be a valid future date and time.')
+    if (!expiry || Number.isNaN(expiryDate.getTime()) || expiryDate <= new Date()) {
+      setError('Select a valid future expiry date and time.')
       return
     }
 
     setLoading(true)
-    setError('')
-    setMessage('')
-    setCreatedGuard(null)
 
     try {
       const { data, error } = await supabase.functions.invoke(
@@ -64,7 +64,8 @@ export default function AdminGuards() {
           body: {
             action: 'create',
             guard_name: name.trim(),
-            expires_at: expiryDate.toISOString()
+            expires_at: expiryDate.toISOString(),
+            password
           }
         }
       )
@@ -77,6 +78,8 @@ export default function AdminGuards() {
       setCreatedGuard(data.guard)
       setName('')
       setExpiry('')
+      setPassword('')
+      setConfirmPassword('')
       await loadGuards()
     } catch (err) {
       setError(err.message || 'Unable to create guard.')
@@ -129,11 +132,7 @@ export default function AdminGuards() {
         </div>
       </div>
 
-      <form
-        onSubmit={createGuard}
-        className="form-grid"
-        style={{ padding: 18 }}
-      >
+      <form onSubmit={createGuard} className="form-grid" style={{ padding: 18 }}>
         <label className="field full">
           Guard name
           <input
@@ -147,30 +146,38 @@ export default function AdminGuards() {
         </label>
 
         <label className="field full">
-          Account expiry date
+          Account expiry date and time
           <input
-            type="date"
-            value={expiry.slice(0, 10)}
-            min={getLocalDateTime().slice(0, 10)}
-            onChange={e => {
-              const date = e.target.value
-              const time = expiry.slice(11, 16) || '23:59'
-              setExpiry(date ? `${date}T${time}` : '')
-            }}
+            type="datetime-local"
+            value={expiry}
+            min={getLocalDateTime()}
+            onChange={e => setExpiry(e.target.value)}
             required
           />
         </label>
 
         <label className="field full">
-          Account expiry time
+          Set guard password
           <input
-            type="time"
-            value={expiry.slice(11, 16)}
-            onChange={e => {
-              const date = expiry.slice(0, 10)
-              const time = e.target.value
-              setExpiry(date ? `${date}T${time}` : '')
-            }}
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="Minimum 8 characters"
+            minLength={8}
+            autoComplete="new-password"
+            required
+          />
+        </label>
+
+        <label className="field full">
+          Confirm password
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+            placeholder="Enter password again"
+            minLength={8}
+            autoComplete="new-password"
             required
           />
         </label>
@@ -178,7 +185,7 @@ export default function AdminGuards() {
         <button
           className="button button-primary full"
           type="submit"
-          disabled={loading || !name.trim() || !expiry}
+          disabled={loading || !name.trim() || !expiry || !password || !confirmPassword}
         >
           {loading ? 'Please wait...' : 'Create Guard Account'}
         </button>
@@ -188,35 +195,22 @@ export default function AdminGuards() {
       {message && <p>{message}</p>}
 
       {createdGuard && (
-        <div style={{
-          margin: 18,
-          padding: 18,
-          border: '1px solid #16a34a',
-          borderRadius: 12
-        }}>
+        <div style={{ margin: 18, padding: 18, border: '1px solid #16a34a', borderRadius: 12 }}>
           <h3>Guard account created</h3>
-          <p>Save these credentials now. The password is shown only once.</p>
+          <p>Give these login details to the guard securely.</p>
           <p><b>Guard name:</b> {createdGuard.guard_name}</p>
           <p><b>Guard ID:</b> {createdGuard.guard_code}</p>
-          <p><b>Position:</b> {createdGuard.position}</p>
-          <p><b>Temporary password:</b></p>
-          <code style={{ overflowWrap: 'anywhere' }}>
-            {createdGuard.password}
-          </code>
-          <p>
-            <b>Expires:</b>{' '}
-            {new Date(createdGuard.expires_at).toLocaleString('en-IN')}
-          </p>
+          <p><b>Position:</b> GATE</p>
+          <p><b>Password:</b> Set by admin</p>
+          <p><b>Expires:</b> {new Date(createdGuard.expires_at).toLocaleString('en-IN')}</p>
           <button
             type="button"
             className="button button-quiet"
-            onClick={() => {
-              navigator.clipboard.writeText(
-                `Guard ID: ${createdGuard.guard_code}\nTemporary password: ${createdGuard.password}`
-              )
-            }}
+            onClick={() => navigator.clipboard.writeText(
+              `Guard ID: ${createdGuard.guard_code}`
+            )}
           >
-            Copy credentials
+            Copy Guard ID
           </button>
         </div>
       )}
@@ -243,9 +237,7 @@ export default function AdminGuards() {
                   <tr key={guard.id}>
                     <td><b>{guard.guard_name}</b></td>
                     <td className="mono">{guard.guard_code}</td>
-                    <td>
-                      {new Date(guard.expires_at).toLocaleString('en-IN')}
-                    </td>
+                    <td>{new Date(guard.expires_at).toLocaleString('en-IN')}</td>
                     <td>
                       {isActive(guard)
                         ? 'Active'
@@ -275,4 +267,3 @@ export default function AdminGuards() {
     </section>
   )
 }
-
