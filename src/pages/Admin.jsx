@@ -76,7 +76,8 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     [bookings, query, tab]
   )
 
-  const updateStatus = async (id, status) => {
+   const updateStatus = async (id, status) => {   setSaving(true)   setError('')    try {     if (status === 'Approved') {       const { data, error: dbError } = await supabase.rpc(         'admin_approve_booking_with_ticket',         {           p_reference: id         }       )        if (dbError) throw dbError        if (!data?.ticket_id) {         throw new Error('Approval succeeded but no ticket was returned.')       }        setBookings(old =>         old.map(b =>           b.id === id ? { ...b, status: 'Approved' } : b         )       )        setSelected(null)        alert(         `Booking approved successfully!
+Physical Ticket ID: ${data.ticket_id}`       )     } else {       const { error: dbError } = await supabase         .from('bookings')         .update({ status })         .eq('booking_reference', id)        if (dbError) throw dbError        setBookings(old =>         old.map(b => (b.id === id ? { ...b, status } : b))       )        setSelected(null)     }   } catch (err) {     setError(err.message || 'Unable to update booking.')   } finally {     setSaving(false)   } }
     setSaving(true)
     setError('')
 
