@@ -75,16 +75,15 @@ export default function Gate() {
 
     scanner.render(
       async decodedText => {
-        // Prevent duplicate reads and concurrent validation requests.
         if (busyRef.current) return
 
+        // Lock before pausing or making any network request.
         busyRef.current = true
 
-        // Pause immediately before making the network request.
         try {
           scanner.pause(true)
-        } catch (pauseError) {
-          console.warn('Scanner pause:', pauseError)
+        } catch (err) {
+          console.warn('Scanner pause:', err)
         }
 
         if (!mounted) return
@@ -115,9 +114,7 @@ export default function Gate() {
             })
           }
         } finally {
-          if (mounted) {
-            setScanning(false)
-          }
+          if (mounted) setScanning(false)
         }
       },
       () => {}
@@ -142,9 +139,9 @@ export default function Gate() {
     if (!scannerRef.current || !busyRef.current) return
 
     try {
-      setResult(null)
       scannerRef.current.resume()
       busyRef.current = false
+      setResult(null)
     } catch (err) {
       console.error('Unable to resume scanner:', err)
       setResult({
@@ -187,7 +184,7 @@ export default function Gate() {
           min-height: 100vh;
           background: #080d19;
           color: #f8fafc;
-          padding: 22px 14px 40px;
+          padding: 18px 14px 35px;
           font-family: Arial, sans-serif;
         }
 
@@ -249,13 +246,6 @@ export default function Gate() {
           background: #334155;
         }
 
-        .gate-next {
-          background: #2563eb;
-          margin-top: 16px;
-          font-size: 17px;
-          padding: 18px;
-        }
-
         .gate-status {
           display: flex;
           align-items: center;
@@ -274,39 +264,6 @@ export default function Gate() {
           border-radius: 50%;
           background: #22c55e;
           flex-shrink: 0;
-        }
-
-        .gate-result {
-          border-radius: 17px;
-          padding: 21px;
-          margin-bottom: 16px;
-          border: 1px solid transparent;
-        }
-
-        .gate-approved {
-          background: #063c2e;
-          border-color: #15803d;
-        }
-
-        .gate-rejected {
-          background: #491b24;
-          border-color: #b91c1c;
-        }
-
-        .gate-result-title {
-          font-size: 25px;
-          font-weight: 900;
-          margin: 0 0 12px;
-        }
-
-        .gate-detail {
-          padding: 8px 0;
-          border-bottom: 1px solid #ffffff20;
-          font-size: 15px;
-        }
-
-        .gate-detail:last-child {
-          border-bottom: 0;
         }
 
         #gate-qr-reader {
@@ -353,6 +310,129 @@ export default function Gate() {
           margin: 12px 0 0;
         }
 
+        .gate-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          background: rgba(3, 7, 18, .96);
+          overflow-y: auto;
+        }
+
+        .gate-popup {
+          width: 100%;
+          max-width: 440px;
+          border-radius: 24px;
+          padding: 28px 22px;
+          text-align: center;
+          box-shadow: 0 25px 80px rgba(0,0,0,.5);
+          animation: gateAppear .2s ease-out;
+        }
+
+        .gate-popup-approved {
+          background: linear-gradient(160deg, #064e3b, #052e24);
+          border: 1px solid #16a34a;
+        }
+
+        .gate-popup-rejected {
+          background: linear-gradient(160deg, #7f1d1d, #3f1019);
+          border: 1px solid #dc2626;
+        }
+
+        .gate-result-icon {
+          width: 76px;
+          height: 76px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 0 auto 18px;
+          font-size: 43px;
+          font-weight: 900;
+          background: rgba(255,255,255,.13);
+          border: 2px solid rgba(255,255,255,.45);
+        }
+
+        .gate-result-title {
+          font-size: 27px;
+          font-weight: 900;
+          margin: 0 0 12px;
+          letter-spacing: .5px;
+        }
+
+        .gate-result-message {
+          font-size: 15px;
+          line-height: 1.5;
+          color: #f1f5f9;
+          margin-bottom: 20px;
+          overflow-wrap: anywhere;
+        }
+
+        .gate-details {
+          text-align: left;
+          background: rgba(0,0,0,.17);
+          padding: 12px 15px;
+          border-radius: 13px;
+          margin-top: 15px;
+        }
+
+        .gate-detail {
+          display: flex;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 11px 0;
+          border-bottom: 1px solid #ffffff25;
+          font-size: 14px;
+        }
+
+        .gate-detail:last-child {
+          border-bottom: 0;
+        }
+
+        .gate-detail span:last-child {
+          font-weight: 800;
+          text-align: right;
+          overflow-wrap: anywhere;
+        }
+
+        .gate-next {
+          background: white;
+          color: #0f172a;
+          margin-top: 23px;
+          font-size: 17px;
+          padding: 19px;
+          border-radius: 13px;
+        }
+
+        .gate-next:active {
+          transform: scale(.98);
+        }
+
+        .gate-popup-hint {
+          color: #ffffffbb;
+          font-size: 12px;
+          margin: 15px 0 0;
+        }
+
+        .gate-loading-icon {
+          font-size: 42px;
+          margin-bottom: 12px;
+        }
+
+        @keyframes gateAppear {
+          from {
+            opacity: 0;
+            transform: scale(.96);
+          }
+          to {
+            opacity: 1;
+            transform: scale(1);
+          }
+        }
+
         @media (max-width: 380px) {
           .gate-page {
             padding-left: 10px;
@@ -364,7 +444,11 @@ export default function Gate() {
           }
 
           .gate-result-title {
-            font-size: 22px;
+            font-size: 23px;
+          }
+
+          .gate-popup {
+            padding: 23px 16px;
           }
         }
       `}</style>
@@ -419,7 +503,7 @@ export default function Gate() {
                 disabled={loading}
                 style={{ marginTop: 20 }}
               >
-                {loading ? 'Signing in...' : 'Login to Gate'}
+                {loading ? 'Signing in...' : 'LOGIN TO GATE'}
               </button>
             </form>
           </section>
@@ -452,108 +536,110 @@ export default function Gate() {
               </div>
             </section>
 
-            {!result && (
-              <section className="gate-card">
-                <h2 style={{ margin: '0 0 15px' }}>
-                  Ticket Scanner
-                </h2>
+            {/* Keep scanner mounted even when result popup is open. */}
+            <section className="gate-card">
+              <h2 style={{ margin: '0 0 15px' }}>
+                Ticket Scanner
+              </h2>
 
-                <div className="gate-status">
-                  <span className="gate-dot" />
-                  {scanning
-                    ? 'Verifying ticket. Please wait...'
+              <div className="gate-status">
+                <span className="gate-dot" />
+                {scanning
+                  ? 'Verifying ticket. Please wait...'
+                  : result
+                    ? 'Ticket checked. Scanner paused.'
                     : 'Scanner ready. Position QR inside the frame.'}
-                </div>
+              </div>
 
-                <div id="gate-qr-reader" />
+              <div id="gate-qr-reader" />
 
-                <p className="gate-hint">
-                  Hold the ticket QR steady inside the scanning area.
-                  The scanner will pause automatically after detecting one ticket.
-                </p>
-              </section>
-            )}
-
-            {scanning && (
-              <section className="gate-card" style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 32, marginBottom: 8 }}>⏳</div>
-                <h3 style={{ margin: 0 }}>Checking Ticket</h3>
-                <p style={{ color: '#94a3b8', fontSize: 13 }}>
-                  Please wait. Do not scan another ticket.
-                </p>
-              </section>
-            )}
-
-            {result && (
-              <section className={`gate-result ${
-                approved ? 'gate-approved' : 'gate-rejected'
-              }`}>
-                <div style={{ fontSize: 34, marginBottom: 8 }}>
-                  {approved ? '✓' : '✕'}
-                </div>
-
-                <h2 className="gate-result-title">
-                  {approved ? 'ENTRY APPROVED' : 'ENTRY REJECTED'}
-                </h2>
-
-                <p style={{
-                  fontSize: 16,
-                  lineHeight: 1.5,
-                  margin: '0 0 15px'
-                }}>
-                  {result.message || 'Ticket validation completed.'}
-                </p>
-
-                {approved && result.attendee && (
-                  <div style={{
-                    borderTop: '1px solid #ffffff35',
-                    paddingTop: 12,
-                    lineHeight: 1.7
-                  }}>
-                    <div className="gate-detail">
-                      <strong>Name:</strong> {result.attendee.name}
-                    </div>
-                    <div className="gate-detail">
-                      <strong>Ticket:</strong> {result.attendee.ticket_id}
-                    </div>
-                    <div className="gate-detail">
-                      <strong>Package:</strong> {result.attendee.package}
-                    </div>
-                    <div className="gate-detail">
-                      <strong>People:</strong> {result.attendee.people ?? 'Not recorded'}
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  className="gate-button gate-next"
-                  onClick={nextScan}
-                  disabled={scanning || !scannerReady}
-                >
-                  NEXT SCAN →
-                </button>
-
-                <p style={{
-                  textAlign: 'center',
-                  color: '#ffffffaa',
-                  fontSize: 12,
-                  marginBottom: 0
-                }}>
-                  Camera remains paused until Next Scan is pressed.
-                </p>
-              </section>
-            )}
+              <p className="gate-hint">
+                Scan one ticket at a time. The camera pauses automatically
+                after detecting a QR code.
+              </p>
+            </section>
 
             <button
               className="gate-button gate-secondary"
               onClick={logout}
+              disabled={scanning}
             >
-              Logout
+              LOGOUT
             </button>
+
+            {scanning && (
+              <div className="gate-overlay">
+                <div className="gate-popup gate-popup-approved">
+                  <div className="gate-loading-icon">⏳</div>
+                  <h2 className="gate-result-title">VERIFYING TICKET</h2>
+                  <p className="gate-result-message">
+                    Please wait while the ticket is checked.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {result && (
+              <div className="gate-overlay">
+                <section className={`gate-popup ${
+                  approved
+                    ? 'gate-popup-approved'
+                    : 'gate-popup-rejected'
+                }`}>
+                  <div className="gate-result-icon">
+                    {approved ? '✓' : '✕'}
+                  </div>
+
+                  <h2 className="gate-result-title">
+                    {approved ? 'ENTRY APPROVED' : 'ENTRY REJECTED'}
+                  </h2>
+
+                  <p className="gate-result-message">
+                    {result.message || 'Ticket validation completed.'}
+                  </p>
+
+                  {approved && result.attendee && (
+                    <div className="gate-details">
+                      <div className="gate-detail">
+                        <span>Customer</span>
+                        <span>{result.attendee.name || 'Not recorded'}</span>
+                      </div>
+
+                      <div className="gate-detail">
+                        <span>Ticket ID</span>
+                        <span>{result.attendee.ticket_id || '—'}</span>
+                      </div>
+
+                      <div className="gate-detail">
+                        <span>Package</span>
+                        <span>{result.attendee.package || '—'}</span>
+                      </div>
+
+                      <div className="gate-detail">
+                        <span>Total People</span>
+                        <span>{result.attendee.people ?? 'Not recorded'}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    className="gate-button gate-next"
+                    onClick={nextScan}
+                    disabled={!scannerReady}
+                  >
+                    NEXT SCAN →
+                  </button>
+
+                  <p className="gate-popup-hint">
+                    Scanner is paused. Press Next Scan when the next
+                    attendee is ready.
+                  </p>
+                </section>
+              </div>
+            )}
           </>
         )}
       </div>
     </main>
   )
 }
-
