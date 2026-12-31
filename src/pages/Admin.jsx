@@ -16,7 +16,6 @@ import AdminGuards from './AdminGuards'
 export default function Admin({ bookings, setBookings, onLogout }) {
   const [adminTab, setAdminTab] = useState('bookings')
   const [liveConfig, setLiveConfig] = useState(eventConfig)
-
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -25,7 +24,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [proofUrl, setProofUrl] = useState('')
   const [proofLoading, setProofLoading] = useState(false)
   const [proofError, setProofError] = useState('')
-
   const [ticketFile, setTicketFile] = useState(null)
   const [ticketRows, setTicketRows] = useState([])
   const [ticketError, setTicketError] = useState('')
@@ -34,7 +32,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
   const [approvedTicket, setApprovedTicket] = useState(null)
   const [ticketActionLoading, setTicketActionLoading] = useState(false)
 
-  // Load the latest published event customization.
   useEffect(() => {
     let active = true
 
@@ -45,11 +42,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         .eq('id', 1)
         .maybeSingle()
 
-      if (
-        active &&
-        !error &&
-        data?.published_config
-      ) {
+      if (active && !error && data?.published_config) {
         setLiveConfig({
           ...eventConfig,
           ...data.published_config
@@ -99,6 +92,43 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
   const getStatus = status =>
     String(status || '').trim().toLowerCase()
+
+  const getItems = booking => {
+    if (Array.isArray(booking?.items) && booking.items.length) {
+      return booking.items
+    }
+
+    const packageName = booking?.packageName || 'Package'
+    const packageId = String(booking?.packageId || '').toLowerCase()
+    const groupSize = Number(booking?.groupSize || 0)
+
+    let peopleCount = 1
+
+    if (packageId === 'couple') peopleCount = 2
+    else if (packageId === 'family') peopleCount = 4
+    else if (packageId === 'group') peopleCount = groupSize || 1
+
+    return [{
+      packageId: booking?.packageId || '',
+      packageName,
+      quantity: 1,
+      peopleCount,
+      unitPrice: Number(booking?.originalAmount ?? booking?.amount ?? 0),
+      lineTotal: Number(booking?.originalAmount ?? booking?.amount ?? 0)
+    }]
+  }
+
+  const getTotalPeople = booking =>
+    Number(booking?.totalPeople) ||
+    getItems(booking).reduce(
+      (sum, item) => sum + Number(item.peopleCount || 0),
+      0
+    )
+
+  const getPackageSummary = booking =>
+    getItems(booking)
+      .map(item => `${item.packageName} × ${item.quantity}`)
+      .join(' + ')
 
   const filtered = useMemo(
     () =>
@@ -224,6 +254,17 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
+  const makeTicketDetails = (booking, ticketId, qrPayload) => ({
+    name: booking.name || '',
+    phone: booking.phone || '',
+    packageName: getPackageSummary(booking),
+    items: getItems(booking),
+    totalPeople: getTotalPeople(booking),
+    bookingReference: booking.id,
+    ticketId,
+    qrPayload
+  })
+
   const loadAssignedTicket = async booking => {
     if (!booking || ticketActionLoading) return
 
@@ -243,14 +284,9 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         throw new Error('No assigned ticket or QR details found.')
       }
 
-      setApprovedTicket({
-        name: booking.name || '',
-        phone: booking.phone || '',
-        packageName: booking.packageName || '',
-        bookingReference: booking.id,
-        ticketId: data.ticket_id,
-        qrPayload: data.qr_payload
-      })
+      setApprovedTicket(
+        makeTicketDetails(booking, data.ticket_id, data.qr_payload)
+      )
     } catch (err) {
       setError(err.message || 'Unable to load assigned ticket.')
     } finally {
@@ -265,7 +301,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
     try {
       if (status === 'Approved') {
-        const booking = bookings.find(b => b.id === id)
+        const booking = bookings.find(b => b.id === id) || selected
 
         const { data, error: dbError } = await supabase.rpc(
           'admin_approve_booking_with_ticket',
@@ -284,14 +320,9 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           )
         )
 
-        setApprovedTicket({
-          name: booking?.name || selected?.name || '',
-          phone: booking?.phone || selected?.phone || '',
-          packageName: booking?.packageName || selected?.packageName || '',
-          bookingReference: id,
-          ticketId: data.ticket_id,
-          qrPayload: data.qr_payload
-        })
+        setApprovedTicket(
+          makeTicketDetails(booking || {}, data.ticket_id, data.qr_payload)
+        )
 
         setSelected(null)
       }
@@ -302,7 +333,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
-  // Generate ticket using the latest published customization.
   const createTicketImage = async ticket => {
     const qrImage = await QRCode.toDataURL(ticket.qrPayload, {
       width: 420,
@@ -312,12 +342,12 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
     const canvas = document.createElement('canvas')
     canvas.width = 1200
-    canvas.height = 1500
+    canvas.height = 1650
 
     const ctx = canvas.getContext('2d')
 
     ctx.fillStyle = '#101827'
-    ctx.fillRect(0, 0, 1200, 1500)
+    ctx.fillRect(0, 0, 1200, 1650)
 
     ctx.fillStyle = liveConfig.accent || '#70e1ff'
     ctx.fillRect(0, 0, 1200, 18)
@@ -325,36 +355,52 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
     ctx.font = 'bold 42px Arial'
-    ctx.fillText(liveConfig.brandName || '', 600, 100)
+    ctx.fillText(liveConfig.brandName || '', 600, 85)
 
     ctx.font = 'bold 64px Arial'
-    ctx.fillText(liveConfig.eventName || '', 600, 205, 1080)
+    ctx.fillText(liveConfig.eventName || '', 600, 175, 1080)
 
     ctx.font = '30px Arial'
     ctx.fillStyle = '#b9c6d8'
-    ctx.fillText(liveConfig.date || '', 600, 275)
-    ctx.fillText(liveConfig.time || '', 600, 325)
+    ctx.fillText(liveConfig.date || '', 600, 240)
+    ctx.fillText(liveConfig.time || '', 600, 285)
 
     ctx.font = '28px Arial'
-    ctx.fillText(liveConfig.venue || '', 600, 380, 1080)
+    ctx.fillText(liveConfig.venue || '', 600, 335, 1080)
 
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(75, 440, 1050, 2)
+    ctx.fillRect(75, 375, 1050, 2)
 
     ctx.textAlign = 'left'
     ctx.fillStyle = '#b9c6d8'
-    ctx.font = '26px Arial'
-    ctx.fillText('CUSTOMER', 110, 515)
-    ctx.fillText('PACKAGE', 110, 635)
-    ctx.fillText('BOOKING REFERENCE', 110, 755)
-    ctx.fillText('PHYSICAL TICKET ID', 110, 875)
+    ctx.font = '24px Arial'
+    ctx.fillText('CUSTOMER', 110, 435)
+    ctx.fillText('BOOKING REFERENCE', 110, 535)
+    ctx.fillText('PHYSICAL TICKET ID', 110, 635)
 
     ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 42px Arial'
-    ctx.fillText(ticket.name || '', 110, 570, 980)
-    ctx.fillText(ticket.packageName || '', 110, 690, 980)
-    ctx.fillText(ticket.bookingReference || '', 110, 810, 980)
-    ctx.fillText(ticket.ticketId || '', 110, 930, 980)
+    ctx.font = 'bold 34px Arial'
+    ctx.fillText(ticket.name || '', 110, 480, 980)
+    ctx.fillText(ticket.bookingReference || '', 110, 580, 980)
+    ctx.fillText(ticket.ticketId || '', 110, 680, 980)
+
+    ctx.fillStyle = '#b9c6d8'
+    ctx.font = 'bold 25px Arial'
+    ctx.fillText('PACKAGE BREAKDOWN', 110, 745)
+
+    let y = 795
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '25px Arial'
+
+    for (const item of ticket.items || []) {
+      const line = `${item.packageName}  x${item.quantity}  |  ${item.peopleCount} people`
+      ctx.fillText(line, 110, y, 980)
+      y += 42
+    }
+
+    ctx.fillStyle = '#70e1ff'
+    ctx.font = 'bold 28px Arial'
+    ctx.fillText(`TOTAL PEOPLE: ${ticket.totalPeople}`, 110, y + 5)
 
     const qr = new Image()
 
@@ -365,13 +411,13 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     })
 
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(370, 990, 460, 460)
-    ctx.drawImage(qr, 390, 1010, 420, 420)
+    ctx.fillRect(370, 1100, 460, 460)
+    ctx.drawImage(qr, 390, 1120, 420, 420)
 
     ctx.textAlign = 'center'
     ctx.fillStyle = '#b9c6d8'
     ctx.font = '24px Arial'
-    ctx.fillText('Present this ticket QR at the entry gate', 600, 1470)
+    ctx.fillText('Present this ticket QR at the entry gate', 600, 1600)
 
     return new Promise(resolve => {
       canvas.toBlob(resolve, 'image/png')
@@ -403,7 +449,6 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     }
   }
 
-  // WhatsApp message using the latest published customization.
   const openWhatsAppMessage = () => {
     if (!approvedTicket) return
 
@@ -413,13 +458,20 @@ export default function Admin({ bookings, setBookings, onLogout }) {
       phone = '91' + phone
     }
 
+    const packageLines = (approvedTicket.items || [])
+      .map(item =>
+        `• ${item.packageName} × ${item.quantity} (${item.peopleCount} people)`
+      )
+      .join('\n')
+
     const message =
       `Hello ${approvedTicket.name}, your booking is confirmed!\n\n` +
       `Event: ${liveConfig.eventName || ''}\n` +
       `Date: ${liveConfig.date || ''}\n` +
       `Time: ${liveConfig.time || ''}\n` +
-      `Venue: ${liveConfig.venue || ''}\n` +
-      `Package: ${approvedTicket.packageName}\n` +
+      `Venue: ${liveConfig.venue || ''}\n\n` +
+      `Package breakdown:\n${packageLines}\n` +
+      `Total people: ${approvedTicket.totalPeople}\n\n` +
       `Booking Reference: ${approvedTicket.bookingReference}\n` +
       `Ticket ID: ${approvedTicket.ticketId}\n\n` +
       `Please find your event ticket attached.`
@@ -546,7 +598,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
   const revenue = bookings
     .filter(b => getStatus(b.status) === 'approved')
-    .reduce((sum, b) => sum + Number(b.amount), 0)
+    .reduce((sum, b) => sum + Number(b.amount || 0), 0)
 
   const rejected = bookings.filter(
     b => getStatus(b.status) === 'rejected'
@@ -563,7 +615,11 @@ export default function Admin({ bookings, setBookings, onLogout }) {
           ← Back to Admin Dashboard
         </button>
 
-        {adminTab === 'settings'   ? <AdminSettings />   : adminTab === 'coupons'     ? <AdminCoupons />     : <AdminGuards />}
+        {adminTab === 'settings'
+          ? <AdminSettings />
+          : adminTab === 'coupons'
+            ? <AdminCoupons />
+            : <AdminGuards />}
       </main>
     )
   }
@@ -612,12 +668,13 @@ export default function Admin({ bookings, setBookings, onLogout }) {
         >
           <Tag size={16} /> Coupon Management
         </button>
+
         <button
-  className="button button-quiet"
-  onClick={() => setAdminTab('guards')}
->
-  <ShieldCheck size={16} /> Guard Management
-</button>
+          className="button button-quiet"
+          onClick={() => setAdminTab('guards')}
+        >
+          <ShieldCheck size={16} /> Guard Management
+        </button>
       </div>
 
       {error && <p className="form-error">{error}</p>}
@@ -728,6 +785,7 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                   <th>Customer</th>
                   <th>Booking ID</th>
                   <th>Package</th>
+                  <th>People</th>
                   <th>Amount</th>
                   <th>Status</th>
                   <th></th>
@@ -742,7 +800,10 @@ export default function Admin({ bookings, setBookings, onLogout }) {
                       <small>{b.phone}</small>
                     </td>
                     <td className="mono">{b.id}</td>
-                    <td>{b.packageName}</td>
+                    <td>
+                      <b>{getPackageSummary(b)}</b>
+                    </td>
+                    <td>{getTotalPeople(b)}</td>
                     <td>₹{formatINR(b.amount)}</td>
                     <td>
                       <span className={`status-pill ${
@@ -802,10 +863,49 @@ export default function Admin({ bookings, setBookings, onLogout }) {
               <div><small>Customer</small><b>{selected.name}</b></div>
               <div><small>Mobile</small><b>{selected.phone}</b></div>
               <div><small>Email</small><b>{selected.email || 'Not provided'}</b></div>
-              <div><small>Package</small><b>{selected.packageName}</b></div>
-              <div><small>Amount</small><b>₹{formatINR(selected.amount)}</b></div>
+              <div><small>Total people</small><b>{getTotalPeople(selected)}</b></div>
               <div><small>UTR</small><b>{selected.utr || 'Not provided'}</b></div>
               <div><small>Screenshot filename</small><b>{selected.proofName || 'Not provided'}</b></div>
+            </div>
+
+            <div className="payment-proof">
+              <h3>Package breakdown</h3>
+
+              {getItems(selected).map((item, index) => (
+                <div
+                  key={`${item.packageId}-${index}`}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '10px 0',
+                    borderBottom: '1px solid rgba(255,255,255,0.1)'
+                  }}
+                >
+                  <div>
+                    <b>{item.packageName}</b>
+                    <p style={{ margin: '4px 0' }}>
+                      Quantity: {item.quantity} · People: {item.peopleCount}
+                    </p>
+                    <small>Unit price: ₹{formatINR(item.unitPrice)}</small>
+                  </div>
+                  <b>₹{formatINR(item.lineTotal)}</b>
+                </div>
+              ))}
+
+              <div style={{ paddingTop: '12px' }}>
+                <p>Total people: <b>{getTotalPeople(selected)}</b></p>
+                <p>Original amount: <b>₹{formatINR(selected.originalAmount ?? selected.amount)}</b></p>
+                <p>
+                  Coupon: <b>{selected.couponCode || 'Not applied'}</b>
+                </p>
+                <p>
+                  Discount: <b>−₹{formatINR(selected.discountAmount || 0)}</b>
+                </p>
+                <h3 style={{ marginTop: '12px' }}>
+                  Final amount: ₹{formatINR(selected.amount)}
+                </h3>
+              </div>
             </div>
 
             {getStatus(selected.status) === 'rejected' && (
@@ -936,9 +1036,20 @@ export default function Admin({ bookings, setBookings, onLogout }) {
 
             <div className="review-details">
               <div><small>Customer</small><b>{approvedTicket.name}</b></div>
-              <div><small>Package</small><b>{approvedTicket.packageName}</b></div>
+              <div><small>Total people</small><b>{approvedTicket.totalPeople}</b></div>
               <div><small>Ticket ID</small><b>{approvedTicket.ticketId}</b></div>
               <div><small>Booking Reference</small><b>{approvedTicket.bookingReference}</b></div>
+            </div>
+
+            <div className="payment-proof">
+              <h3>Package breakdown</h3>
+              {(approvedTicket.items || []).map((item, index) => (
+                <p key={`${item.packageId}-${index}`}>
+                  <b>{item.packageName}</b> × {item.quantity}
+                  {' '}— {item.peopleCount} people
+                </p>
+              ))}
+              <p><b>One QR ticket covers this entire booking.</b></p>
             </div>
 
             <div className="modal-actions">
