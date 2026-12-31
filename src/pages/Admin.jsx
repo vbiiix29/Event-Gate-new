@@ -1579,4 +1579,3 @@ export default function Admin({ bookings, setBookings, onLogout }) {
     </main>
   )
 }
-
