@@ -18,6 +18,9 @@ const blankCustomer = { name: '', phone: '', email: '' }
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
 const maxFileSize = 2 * 1024 * 1024
 
+const groupPrice = (price, size) =>
+  Math.ceil((Number(price) / 10 * size) / 100) * 100 - 1
+
 export default function Home({ bookings, setBookings, setPage }) {
   const [liveConfig, setLiveConfig] = useState({
     ...fallbackEvent,
@@ -26,7 +29,7 @@ export default function Home({ bookings, setBookings, setPage }) {
     showCouponCode: true
   })
 
-  const [selected, setSelected] = useState('single')
+  const [quantities, setQuantities] = useState({ single: 1 })
   const [groupSize, setGroupSize] = useState(3)
   const [customer, setCustomer] = useState(blankCustomer)
   const [step, setStep] = useState('packages')
@@ -45,7 +48,6 @@ export default function Home({ bookings, setBookings, setPage }) {
   const [loadingCoupons, setLoadingCoupons] = useState(false)
   const [couponListError, setCouponListError] = useState('')
 
-  // Load public event settings.
   useEffect(() => {
     let active = true
 
@@ -73,10 +75,7 @@ export default function Home({ bookings, setBookings, setPage }) {
     }
 
     loadPublishedSettings()
-
-    return () => {
-      active = false
-    }
+    return () => { active = false }
   }, [])
 
   const packages = useMemo(
@@ -84,92 +83,103 @@ export default function Home({ bookings, setBookings, setPage }) {
     [liveConfig.packages]
   )
 
-  const chosen = packages.find(item => item.id === selected) || packages[0]
+  const selectedItems = useMemo(
+    () => packages.filter(item => Number(quantities[item.id]) > 0),
+    [packages, quantities]
+  )
 
-  useEffect(() => {
-    if (chosen && chosen.id !== selected) {
-      setSelected(chosen.id)
-    }
-  }, [chosen, selected])
+  const isExclusive = selectedItems.some(
+    item => item.id === 'family' || item.id === 'group'
+  )
 
-  const price = useMemo(() => {
-    if (!chosen) return 0
+  const orderItems = useMemo(() => {
+    return selectedItems.map(item => {
+      const quantity = Number(quantities[item.id]) || 0
+      const unitPrice = Number(item.price) || 0
+      const lineTotal = item.id === 'group'
+        ? groupPrice(unitPrice, groupSize)
+        : unitPrice * quantity
 
-    if (chosen.id === 'group') {
-      return Math.ceil((Number(chosen.price) / 10 * groupSize) / 100) * 100 - 1
-    }
+      const peopleCount = item.id === 'group'
+        ? groupSize
+        : item.id === 'family'
+          ? 4
+          : (item.id === 'couple' ? 2 : 1) * quantity
 
-    return Number(chosen.price) || 0
-  }, [chosen, groupSize])
+      return {
+        package_id: item.id,
+        package_name: item.name,
+        quantity,
+        group_size: item.id === 'group' ? groupSize : null,
+        people_count: peopleCount,
+        unit_price: item.id === 'group' ? lineTotal : unitPrice,
+        line_total: lineTotal
+      }
+    })
+  }, [selectedItems, quantities, groupSize])
+
+  const originalAmount = orderItems.reduce(
+    (sum, item) => sum + item.line_total,
+    0
+  )
+
+  const totalPeople = orderItems.reduce(
+    (sum, item) => sum + item.people_count,
+    0
+  )
 
   const displayedPrice = coupon
     ? Number(coupon.final_amount)
-    : price
+    : originalAmount
 
   const displayedDiscount = coupon
     ? Number(coupon.discount_amount)
     : 0
+
+  const currency = liveConfig.currency || '₹'
 
   const clearCoupon = () => {
     setCoupon(null)
     setCouponInput('')
   }
 
-  // Load coupons eligible for the selected package and customer.
-  useEffect(() => {
-    let active = true
+  const selectPackage = item => {
+    setError('')
+    clearCoupon()
 
-    const loadAvailableCoupons = async () => {
-      if (
-        step !== 'payment' ||
-        !chosen ||
-        liveConfig.showCouponCode === false
-      ) {
-        setAvailableCoupons([])
-        return
-      }
-
-      setLoadingCoupons(true)
-      setCouponListError('')
-
-      try {
-        const { data, error: listError } = await supabase.rpc(
-          'get_available_event_coupons',
-          {
-            p_package_id: chosen.id,
-            p_group_size: chosen.id === 'group' ? groupSize : null,
-            p_phone: customer.phone || null
-          }
-        )
-
-        if (listError) throw listError
-
-        if (active) {
-          setAvailableCoupons(Array.isArray(data) ? data : [])
-        }
-      } catch (err) {
-        console.error('Unable to load available coupons:', err)
-        if (active) {
-          setAvailableCoupons([])
-          setCouponListError('Unable to load available coupons. You can still enter a code manually.')
-        }
-      } finally {
-        if (active) setLoadingCoupons(false)
-      }
+    if (item.id === 'family' || item.id === 'group') {
+      setQuantities({ [item.id]: 1 })
+      return
     }
 
-    loadAvailableCoupons()
+    setQuantities(old => {
+      const next = { ...old }
+      delete next.family
+      delete next.group
 
-    return () => {
-      active = false
-    }
-  }, [
-    step,
-    chosen?.id,
-    groupSize,
-    customer.phone,
-    liveConfig.showCouponCode
-  ])
+      if (!next[item.id]) next[item.id] = 1
+      return next
+    })
+  }
+
+  const changeQuantity = (id, amount) => {
+    setError('')
+    clearCoupon()
+
+    setQuantities(old => {
+      const current = Number(old[id]) || 0
+      const nextValue = Math.max(0, Math.min(100, current + amount))
+      const next = { ...old }
+
+      if (nextValue === 0) {
+        delete next[id]
+      } else {
+        next[id] = nextValue
+      }
+
+      return next
+    })
+  }
 
   const update = e =>
     setCustomer(old => ({
@@ -195,8 +205,8 @@ export default function Home({ bookings, setBookings, setPage }) {
       return
     }
 
-    if (!chosen) {
-      setError('Select a valid package first.')
+    if (!orderItems.length) {
+      setError('Select at least one package.')
       return
     }
 
@@ -204,11 +214,14 @@ export default function Home({ bookings, setBookings, setPage }) {
 
     try {
       const { data, error: couponError } = await supabase.rpc(
-        'validate_event_coupon',
+        'validate_event_coupon_multi',
         {
           p_code: code,
-          p_package_id: chosen.id,
-          p_group_size: chosen.id === 'group' ? groupSize : null,
+          p_items: orderItems.map(item => ({
+            package_id: item.package_id,
+            quantity: item.quantity,
+            group_size: item.group_size
+          })),
           p_phone: customer.phone
         }
       )
@@ -236,13 +249,22 @@ export default function Home({ bookings, setBookings, setPage }) {
       return
     }
 
-    if (!chosen) {
-      setError('No booking packages are currently available.')
+    if (!orderItems.length) {
+      setError('Select at least one package.')
       return
     }
 
-    clearCoupon()
+    if (
+      orderItems.some(item =>
+        item.package_id === 'family' || item.package_id === 'group'
+      ) && orderItems.length > 1
+    ) {
+      setError('Family and Group packages must be booked separately.')
+      return
+    }
+
     setError('')
+    clearCoupon()
     setStep('details')
 
     document.getElementById('booking')?.scrollIntoView({
@@ -306,8 +328,8 @@ export default function Home({ bookings, setBookings, setPage }) {
       return
     }
 
-    if (!chosen) {
-      setError('This package is no longer available.')
+    if (!orderItems.length) {
+      setError('Select at least one package.')
       return
     }
 
@@ -317,7 +339,6 @@ export default function Home({ bookings, setBookings, setPage }) {
     }
 
     setSubmitting(true)
-
     let uploadedPath = null
 
     try {
@@ -346,14 +367,17 @@ export default function Home({ bookings, setBookings, setPage }) {
       }
 
       const { data, error: bookingError } = await supabase.rpc(
-        'submit_event_booking_with_coupon',
+        'submit_event_booking_multi',
         {
           p_booking_reference: reference,
           p_customer_name: customer.name.trim().toUpperCase(),
           p_phone: customer.phone,
           p_email: customer.email.trim() || null,
-          p_package_id: chosen.id,
-          p_group_size: chosen.id === 'group' ? groupSize : null,
+          p_items: orderItems.map(item => ({
+            package_id: item.package_id,
+            quantity: item.quantity,
+            group_size: item.group_size
+          })),
           p_coupon_code: liveConfig.showCouponCode !== false
             ? coupon?.code || null
             : null,
@@ -365,14 +389,23 @@ export default function Home({ bookings, setBookings, setPage }) {
 
       if (bookingError) throw bookingError
 
+      if (!data?.success) {
+        throw new Error(data?.message || 'Booking could not be submitted.')
+      }
+
       const booking = {
         id: reference,
         name: customer.name.trim().toUpperCase(),
         phone: customer.phone,
         email: customer.email.trim(),
-        packageName: chosen.name,
-        packageId: chosen.id,
-        groupSize: chosen.id === 'group' ? groupSize : null,
+        packageName: orderItems.map(item =>
+          `${item.package_name} × ${item.quantity}`
+        ).join(' + '),
+        packageId: orderItems.length === 1
+          ? orderItems[0].package_id
+          : 'multiple',
+        items: orderItems,
+        totalPeople,
         amount: Number(data.final_amount),
         originalAmount: Number(data.original_amount),
         discountAmount: Number(data.discount_amount),
@@ -386,7 +419,6 @@ export default function Home({ bookings, setBookings, setPage }) {
       setBookings(old => [booking, ...old])
       setLatest(booking)
       setStep('success')
-
     } catch (err) {
       console.error('Booking error:', err)
 
@@ -411,10 +443,71 @@ export default function Home({ bookings, setBookings, setPage }) {
     setPreview('')
     setLatest(null)
     setError('')
+    setQuantities({ single: 1 })
+    setGroupSize(3)
     clearCoupon()
     setAvailableCoupons([])
-    setGroupSize(3)
   }
+
+  // Load offers for the complete selected booking.
+  useEffect(() => {
+    let active = true
+
+    const loadAvailableCoupons = async () => {
+      if (
+        step !== 'payment' ||
+        !orderItems.length ||
+        liveConfig.showCouponCode === false
+      ) {
+        setAvailableCoupons([])
+        return
+      }
+
+      setLoadingCoupons(true)
+      setCouponListError('')
+
+      try {
+        const { data, error: listError } = await supabase.rpc(
+          'get_available_event_coupons_multi',
+          {
+            p_items: orderItems.map(item => ({
+              package_id: item.package_id,
+              quantity: item.quantity,
+              group_size: item.group_size
+            })),
+            p_phone: customer.phone || null
+          }
+        )
+
+        if (listError) throw listError
+
+        if (active) {
+          setAvailableCoupons(
+            Array.isArray(data)
+              ? data
+              : Array.isArray(data?.coupons)
+                ? data.coupons
+                : []
+          )
+        }
+      } catch (err) {
+        console.error('Unable to load available coupons:', err)
+
+        if (active) {
+          setAvailableCoupons([])
+          setCouponListError(
+            'Unable to load available coupons. You can still enter a code manually.'
+          )
+        }
+      } finally {
+        if (active) setLoadingCoupons(false)
+      }
+    }
+
+    loadAvailableCoupons()
+
+    return () => { active = false }
+  }, [step, quantities, groupSize, customer.phone, liveConfig.showCouponCode])
 
   const eventTitle = liveConfig.eventName || 'Event'
   const titleParts = eventTitle.trim().split(/\s+/)
@@ -435,9 +528,7 @@ export default function Home({ bookings, setBookings, setPage }) {
             backgroundSize: 'cover',
             backgroundPosition: 'center'
           } : {}),
-          ...(liveConfig.accent ? {
-            '--accent': liveConfig.accent
-          } : {})
+          ...(liveConfig.accent ? { '--accent': liveConfig.accent } : {})
         }}
       >
         <div className="hero-glow" />
@@ -515,16 +606,16 @@ export default function Home({ bookings, setBookings, setPage }) {
         <div className="section-intro">
           <div>
             <div className="eyebrow">YOUR NIGHT, YOUR WAY</div>
-            <h2>Choose your <em>pass.</em></h2>
+            <h2>Choose your <em>passes.</em></h2>
             <p>
-              Pick the experience that works for you.
-              Your selection is shown before you continue.
+              Combine Single and Couple passes, or select one Family
+              or Group package.
             </p>
           </div>
 
           <div className="secure-note">
             <ShieldCheck size={18} />
-            Secure booking flow <span>·</span> Booking reference
+            Secure booking flow <span>·</span> One booking reference
           </div>
         </div>
 
@@ -542,8 +633,8 @@ export default function Home({ bookings, setBookings, setPage }) {
                   <PackageCard
                     key={item.id}
                     item={item}
-                    selected={selected === item.id}
-                    onSelect={() => setSelected(item.id)}
+                    selected={Number(quantities[item.id]) > 0}
+                    onSelect={() => selectPackage(item)}
                   />
                 ))}
               </div>
@@ -551,51 +642,129 @@ export default function Home({ bookings, setBookings, setPage }) {
               <p>No booking packages are currently available.</p>
             )}
 
-            {chosen?.id === 'group' && (
-              <div className="group-picker">
-                <div>
-                  <b>Group size</b>
-                  <small>Choose between 3 and 10 people.</small>
-                </div>
+            <div className="form-panel" style={{ marginTop: 22 }}>
+              <h3 style={{ marginTop: 0 }}>Adjust your quantities</h3>
 
-                <div className="stepper">
-                  <button
-                    onClick={() => setGroupSize(v => Math.max(3, v - 1))}
-                    aria-label="Decrease group size"
-                    disabled={groupSize <= 3}
+              <p style={{ color: '#94a3b8' }}>
+                Single and Couple can be combined. Family and Group
+                must be booked separately.
+              </p>
+
+              {packages.map(item => {
+                const quantity = Number(quantities[item.id]) || 0
+                const exclusive = item.id === 'family' || item.id === 'group'
+
+                return (
+                  <div
+                    key={item.id}
+                    className="selected-summary"
+                    style={{ gap: 12, flexWrap: 'wrap' }}
                   >
-                    −
-                  </button>
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <b>{item.name}</b>
+                      <small style={{ display: 'block', color: '#94a3b8' }}>
+                        {currency}{formatINR(item.price)}
+                        {item.id === 'group' ? ' base price for 10 people' : ''}
+                      </small>
+                    </div>
 
-                  <strong>{groupSize} people</strong>
+                    {exclusive ? (
+                      <button
+                        type="button"
+                        className={quantity ? 'button button-primary' : 'button button-outline'}
+                        onClick={() => {
+                          setError('')
+                          clearCoupon()
+                          setQuantities(old => {
+                            if (old[item.id]) return {}
+                            return { [item.id]: 1 }
+                          })
+                          if (item.id === 'group' && !quantity) setGroupSize(3)
+                        }}
+                      >
+                        {quantity ? 'Selected' : 'Select'}
+                      </button>
+                    ) : (
+                      <div className="stepper">
+                        <button
+                          type="button"
+                          onClick={() => changeQuantity(item.id, -1)}
+                          disabled={quantity <= 0}
+                          aria-label={`Decrease ${item.name} quantity`}
+                        >
+                          −
+                        </button>
 
-                  <button
-                    onClick={() => setGroupSize(v => Math.min(10, v + 1))}
-                    aria-label="Increase group size"
-                    disabled={groupSize >= 10}
-                  >
-                    +
-                  </button>
+                        <strong>{quantity}</strong>
+
+                        <button
+                          type="button"
+                          onClick={() => changeQuantity(item.id, 1)}
+                          disabled={quantity >= 100 || isExclusive}
+                          aria-label={`Increase ${item.name} quantity`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+
+              {quantities.group > 0 && (
+                <div className="group-picker">
+                  <div>
+                    <b>Group size</b>
+                    <small>Choose between 3 and 10 people.</small>
+                  </div>
+
+                  <div className="stepper">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroupSize(v => Math.max(3, v - 1))
+                        clearCoupon()
+                      }}
+                      disabled={groupSize <= 3}
+                    >
+                      −
+                    </button>
+
+                    <strong>{groupSize} people</strong>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroupSize(v => Math.min(10, v + 1))
+                        clearCoupon()
+                      }}
+                      disabled={groupSize >= 10}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {chosen && (
+            {orderItems.length > 0 && (
               <div className="order-strip">
-                <div>
-                  <span className="muted-label">YOUR SELECTION</span>
-                  <b>
-                    {chosen.name}{' '}
-                    {chosen.id === 'group' ? `· ${groupSize} people` : ''}
-                  </b>
-                  <small>
-                    All applicable charges are included in the displayed amount.
-                  </small>
+                <div style={{ flex: 1 }}>
+                  <span className="muted-label">YOUR BOOKING</span>
+
+                  {orderItems.map(item => (
+                    <b key={item.package_id} style={{ display: 'block' }}>
+                      {item.package_name} × {item.quantity}
+                      {item.package_id === 'group' ? ` · ${groupSize} people` : ''}
+                    </b>
+                  ))}
+
+                  <small>{totalPeople} total people · One QR ticket</small>
                 </div>
 
                 <div className="order-total">
                   <span>Total</span>
-                  <strong>{liveConfig.currency || '₹'}{formatINR(price)}</strong>
+                  <strong>{currency}{formatINR(originalAmount)}</strong>
                 </div>
 
                 <button
@@ -607,15 +776,14 @@ export default function Home({ bookings, setBookings, setPage }) {
                 </button>
               </div>
             )}
+
+            {error && <p className="form-error">{error}</p>}
           </>
         )}
 
-        {step === 'details' && chosen && (
+        {step === 'details' && (
           <div className="form-panel">
-            <button
-              className="text-back"
-              onClick={() => setStep('packages')}
-            >
+            <button className="text-back" onClick={() => setStep('packages')}>
               ← Back to passes
             </button>
 
@@ -625,9 +793,21 @@ export default function Home({ bookings, setBookings, setPage }) {
               <p>Enter your booking details.</p>
             </div>
 
+            {orderItems.map(item => (
+              <div className="selected-summary" key={item.package_id}>
+                <span>{item.package_name} × {item.quantity}</span>
+                <b>{currency}{formatINR(item.line_total)}</b>
+              </div>
+            ))}
+
             <div className="selected-summary">
-              <span>{chosen.name}</span>
-              <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
+              <span>Total people</span>
+              <b>{totalPeople}</b>
+            </div>
+
+            <div className="selected-summary">
+              <span>Booking total</span>
+              <b>{currency}{formatINR(originalAmount)}</b>
             </div>
 
             <form onSubmit={submitDetails} className="form-grid">
@@ -684,7 +864,7 @@ export default function Home({ bookings, setBookings, setPage }) {
           </div>
         )}
 
-        {step === 'payment' && chosen && (
+        {step === 'payment' && (
           <div className="form-panel">
             <button
               className="text-back"
@@ -702,10 +882,8 @@ export default function Home({ bookings, setBookings, setPage }) {
             <div className="payment-demo">
               <div className="payment-amount">
                 <span>PAYMENT AMOUNT</span>
-                <strong>
-                  {liveConfig.currency || '₹'}{formatINR(displayedPrice)}
-                </strong>
-                <small>{chosen.name}</small>
+                <strong>{currency}{formatINR(displayedPrice)}</strong>
+                <small>{totalPeople} people · {orderItems.length} package types</small>
               </div>
 
               <div className="qr-placeholder">
@@ -730,6 +908,18 @@ export default function Home({ bookings, setBookings, setPage }) {
 
                 {liveConfig.upiId && <b>UPI ID: {liveConfig.upiId}</b>}
               </div>
+            </div>
+
+            {orderItems.map(item => (
+              <div className="selected-summary" key={item.package_id}>
+                <span>{item.package_name} × {item.quantity}</span>
+                <b>{currency}{formatINR(item.line_total)}</b>
+              </div>
+            ))}
+
+            <div className="selected-summary">
+              <span>Total people</span>
+              <b>{totalPeople}</b>
             </div>
 
             {liveConfig.paymentInstructions && (
@@ -762,7 +952,8 @@ export default function Home({ bookings, setBookings, setPage }) {
                 </h3>
 
                 <p style={{ color: '#94a3b8', fontSize: 13 }}>
-                  Select an eligible offer to get an instant discount.
+                  Offers apply to the complete booking when all selected
+                  packages are eligible.
                 </p>
 
                 {coupon ? (
@@ -779,19 +970,19 @@ export default function Home({ bookings, setBookings, setPage }) {
 
                     <div className="selected-summary">
                       <span>Original price</span>
-                      <b>{liveConfig.currency || '₹'}{formatINR(price)}</b>
+                      <b>{currency}{formatINR(originalAmount)}</b>
                     </div>
 
                     <div className="selected-summary">
-                      <span>Discount ({coupon.discount_percent}%)</span>
+                      <span>Discount</span>
                       <b style={{ color: '#4ade80' }}>
-                        −{liveConfig.currency || '₹'}{formatINR(displayedDiscount)}
+                        −{currency}{formatINR(displayedDiscount)}
                       </b>
                     </div>
 
                     <div className="selected-summary">
                       <span>Payable amount</span>
-                      <b>{liveConfig.currency || '₹'}{formatINR(displayedPrice)}</b>
+                      <b>{currency}{formatINR(displayedPrice)}</b>
                     </div>
 
                     <button
@@ -816,7 +1007,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                       }}>
                         {availableCoupons.map(item => (
                           <div
-                            key={item.id}
+                            key={item.id || item.code}
                             style={{
                               border: '1px dashed #70e1ff',
                               borderRadius: 10,
@@ -836,6 +1027,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                                 }}>
                                   {item.code}
                                 </b>
+
                                 <div style={{
                                   color: '#4ade80',
                                   fontSize: 19,
@@ -862,7 +1054,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                                 color: '#94a3b8',
                                 marginTop: 8
                               }}>
-                                Minimum booking: ₹{formatINR(item.min_booking_amount)}
+                                Minimum booking: {currency}{formatINR(item.min_booking_amount)}
                               </small>
                             )}
 
@@ -880,7 +1072,7 @@ export default function Home({ bookings, setBookings, setPage }) {
                       </div>
                     ) : (
                       <p style={{ color: '#94a3b8' }}>
-                        No available coupons for this package at the moment.
+                        No available coupons for this booking at the moment.
                       </p>
                     )}
 
@@ -991,23 +1183,35 @@ export default function Home({ bookings, setBookings, setPage }) {
               </button>
             </div>
 
+            {latest.items.map(item => (
+              <div className="selected-summary" key={item.package_id}>
+                <span>{item.package_name} × {item.quantity}</span>
+                <b>{currency}{formatINR(item.line_total)}</b>
+              </div>
+            ))}
+
+            <div className="selected-summary">
+              <span>Total people</span>
+              <b>{latest.totalPeople}</b>
+            </div>
+
             <div className="selected-summary">
               <span>Original price</span>
-              <b>{liveConfig.currency || '₹'}{formatINR(latest.originalAmount)}</b>
+              <b>{currency}{formatINR(latest.originalAmount)}</b>
             </div>
 
             {latest.couponCode && (
               <div className="selected-summary">
                 <span>Coupon: {latest.couponCode}</span>
                 <b style={{ color: '#4ade80' }}>
-                  −{liveConfig.currency || '₹'}{formatINR(latest.discountAmount)}
+                  −{currency}{formatINR(latest.discountAmount)}
                 </b>
               </div>
             )}
 
             <div className="selected-summary">
-              <span>{latest.packageName} · Payable</span>
-              <b>{liveConfig.currency || '₹'}{formatINR(latest.amount)}</b>
+              <span>Payable amount</span>
+              <b>{currency}{formatINR(latest.amount)}</b>
             </div>
 
             <div className="status-pill pending">
@@ -1055,3 +1259,4 @@ export default function Home({ bookings, setBookings, setPage }) {
     </>
   )
 }
+
