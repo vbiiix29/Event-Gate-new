@@ -22,28 +22,51 @@ export default function App() {
   const [error, setError] = useState('')
 
   const loadBookings = async () => {
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('*')
-      .order('created_at', { ascending: false })
+    const { data, error } = await supabase.rpc(
+      'admin_get_bookings_with_items'
+    )
 
     if (error) throw error
 
-    setBookings(data.map(b => ({
-      id: b.booking_reference,
-      name: b.customer_name,
-      phone: b.phone,
-      email: b.email || '',
-      packageName: b.package_name,
-      packageId: b.package_id,
-      groupSize: b.group_size,
-      amount: b.amount,
-      utr: b.utr || '',
-      proofName: b.proof_file_name || '',
-      proofFilePath: b.proof_file_path || '',
-      status: b.status,
-      createdAt: b.created_at
-    })))
+    const rows = Array.isArray(data) ? data : []
+
+    setBookings(rows.map(b => {
+      const items = Array.isArray(b.items) ? b.items : []
+
+      const totalPeople = items.length
+        ? items.reduce((sum, item) => sum + Number(item.people_count || 0), 0)
+        : Number(b.group_size || 0) ||
+          (String(b.package_id).toLowerCase() === 'couple' ? 2 :
+          String(b.package_id).toLowerCase() === 'family' ? 4 : 1)
+
+      return {
+        id: b.booking_reference,
+        name: b.customer_name,
+        phone: b.phone,
+        email: b.email || '',
+        packageName: b.package_name,
+        packageId: b.package_id,
+        groupSize: b.group_size,
+        amount: Number(b.amount || 0),
+        originalAmount: Number(b.original_amount ?? b.amount ?? 0),
+        discountAmount: Number(b.discount_amount || 0),
+        couponCode: b.coupon_code || '',
+        totalPeople,
+        items: items.map(item => ({
+          packageId: item.package_id,
+          packageName: item.package_name,
+          quantity: Number(item.quantity || 1),
+          peopleCount: Number(item.people_count || 0),
+          unitPrice: Number(item.unit_price || 0),
+          lineTotal: Number(item.line_total || 0)
+        })),
+        utr: b.utr || '',
+        proofName: b.proof_file_name || '',
+        proofFilePath: b.proof_file_path || '',
+        status: b.status,
+        createdAt: b.created_at
+      }
+    }))
   }
 
   const checkAdmin = async currentSession => {
@@ -64,6 +87,8 @@ export default function App() {
 
     if (data) {
       await loadBookings()
+    } else {
+      setBookings([])
     }
   }
 
@@ -132,11 +157,13 @@ export default function App() {
     try {
       await checkAdmin(data.session)
 
-      const { data: adminRecord } = await supabase
+      const { data: adminRecord, error: adminError } = await supabase
         .from('admin_users')
         .select('user_id')
         .eq('user_id', data.user.id)
         .maybeSingle()
+
+      if (adminError) throw adminError
 
       if (!adminRecord) {
         await supabase.auth.signOut()
