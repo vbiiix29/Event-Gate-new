@@ -1,7 +1,8 @@
+
 import { useEffect, useState } from 'react'
 import {
   Tag, Plus, Edit, Pause, Play, RefreshCw,
-  Save, X, Users, Ticket, CalendarDays
+  Save, X, Users, Ticket, Lock, Globe
 } from 'lucide-react'
 import { supabase } from '../supabase'
 import { packages as fallbackPackages, formatINR } from '../data/event'
@@ -15,7 +16,8 @@ const emptyForm = {
   per_customer_limit: '',
   starts_at: '',
   expires_at: '',
-  is_active: true
+  is_active: true,
+  is_private: false
 }
 
 const dateValue = value => {
@@ -39,6 +41,7 @@ export default function AdminCoupons() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [showHistory, setShowHistory] = useState(false)
+  const [filter, setFilter] = useState('all')
 
   const loadData = async () => {
     setLoading(true)
@@ -104,7 +107,8 @@ export default function AdminCoupons() {
       per_customer_limit: coupon.per_customer_limit ?? '',
       starts_at: dateValue(coupon.starts_at),
       expires_at: dateValue(coupon.expires_at),
-      is_active: coupon.is_active
+      is_active: coupon.is_active,
+      is_private: coupon.is_private === true
     })
     setError('')
     setMessage('')
@@ -152,7 +156,8 @@ export default function AdminCoupons() {
         : Number(form.per_customer_limit),
       starts_at: dateSave(form.starts_at),
       expires_at: dateSave(form.expires_at),
-      is_active: form.is_active
+      is_active: form.is_active,
+      is_private: form.is_private
     }
 
     if (
@@ -173,7 +178,12 @@ export default function AdminCoupons() {
 
       if (result.error) throw result.error
 
-      setMessage(editing ? 'Coupon updated.' : 'Coupon created.')
+      setMessage(
+        editing
+          ? 'Coupon updated successfully.'
+          : `${payload.is_private ? 'Private' : 'Public'} coupon created successfully.`
+      )
+
       setShowForm(false)
       setForm(emptyForm)
       setEditing(null)
@@ -224,12 +234,18 @@ export default function AdminCoupons() {
   const isNotStarted = coupon =>
     coupon.starts_at && new Date(coupon.starts_at) > new Date()
 
+  const visibleCoupons = coupons.filter(coupon => {
+    if (filter === 'public') return coupon.is_private !== true
+    if (filter === 'private') return coupon.is_private === true
+    return true
+  })
+
   return (
     <section className="admin-table-card">
       <div className="table-heading">
         <div>
           <h2><Tag size={20} /> Coupon Management</h2>
-          <p>Create discount codes and monitor their usage.</p>
+          <p>Create public and private discount codes.</p>
         </div>
 
         <button
@@ -285,6 +301,72 @@ export default function AdminCoupons() {
             >
               <X />
             </button>
+          </div>
+
+          <div style={{ marginBottom: 20 }}>
+            <b>Coupon visibility</b>
+            <p style={{ marginTop: 5, fontSize: 13 }}>
+              Choose whether customers can see this coupon in public suggestions.
+            </p>
+
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+              gap: 10,
+              marginTop: 12
+            }}>
+              <button
+                type="button"
+                onClick={() => update('is_private', false)}
+                style={{
+                  padding: 15,
+                  borderRadius: 11,
+                  border: form.is_private
+                    ? '1px solid #475569'
+                    : '2px solid #2563eb',
+                  background: form.is_private ? '#172033' : '#1e3a8a',
+                  color: '#fff',
+                  textAlign: 'left',
+                  cursor: 'pointer'
+                }}
+              >
+                <Globe size={21} />
+                <div style={{ fontWeight: 800, marginTop: 8 }}>Public</div>
+                <small>Visible to customers</small>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => update('is_private', true)}
+                style={{
+                  padding: 15,
+                  borderRadius: 11,
+                  border: form.is_private
+                    ? '2px solid #d97706'
+                    : '1px solid #475569',
+                  background: form.is_private ? '#78350f' : '#172033',
+                  color: '#fff',
+                  textAlign: 'left',
+                  cursor: 'pointer'
+                }}
+              >
+                <Lock size={21} />
+                <div style={{ fontWeight: 800, marginTop: 8 }}>Private</div>
+                <small>Hidden from public suggestions</small>
+              </button>
+            </div>
+
+            {form.is_private && (
+              <p style={{
+                color: '#fbbf24',
+                fontSize: 13,
+                marginTop: 12
+              }}>
+                <Lock size={14} style={{ verticalAlign: 'middle' }} /> This code
+                will not appear in the public coupon suggestions. Customers
+                must know and enter the code manually.
+              </p>
+            )}
           </div>
 
           <div className="form-grid">
@@ -448,13 +530,47 @@ export default function AdminCoupons() {
         </form>
       )}
 
+      <div style={{
+        display: 'flex',
+        gap: 8,
+        flexWrap: 'wrap',
+        marginBottom: 16
+      }}>
+        {[
+          { value: 'all', label: `All (${coupons.length})` },
+          {
+            value: 'public',
+            label: `Public (${coupons.filter(c => !c.is_private).length})`
+          },
+          {
+            value: 'private',
+            label: `Private (${coupons.filter(c => c.is_private).length})`
+          }
+        ].map(item => (
+          <button
+            key={item.value}
+            type="button"
+            className="button button-quiet"
+            onClick={() => setFilter(item.value)}
+            style={{
+              border: filter === item.value
+                ? '1px solid #3b82f6'
+                : '1px solid transparent',
+              background: filter === item.value ? '#1e3a8a' : undefined
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <p>Loading coupons...</p>
-      ) : coupons.length === 0 ? (
+      ) : visibleCoupons.length === 0 ? (
         <div className="empty-state">
           <Tag size={28} />
-          <b>No coupons created</b>
-          <span>Create your first discount coupon.</span>
+          <b>No coupons found</b>
+          <span>Create a coupon or change the filter.</span>
         </div>
       ) : (
         <div className="table-wrap">
@@ -462,6 +578,7 @@ export default function AdminCoupons() {
             <thead>
               <tr>
                 <th>Coupon</th>
+                <th>Visibility</th>
                 <th>Discount</th>
                 <th>Packages</th>
                 <th>Usage</th>
@@ -472,7 +589,7 @@ export default function AdminCoupons() {
             </thead>
 
             <tbody>
-              {coupons.map(coupon => {
+              {visibleCoupons.map(coupon => {
                 const used = usageFor(coupon)
                 const expired = isExpired(coupon)
                 const upcoming = isNotStarted(coupon)
@@ -487,6 +604,18 @@ export default function AdminCoupons() {
                       <small>
                         Minimum ₹{formatINR(coupon.min_booking_amount || 0)}
                       </small>
+                    </td>
+
+                    <td>
+                      {coupon.is_private ? (
+                        <span className="status-pill pending">
+                          <Lock size={12} /> Private
+                        </span>
+                      ) : (
+                        <span className="status-pill approved">
+                          <Globe size={12} /> Public
+                        </span>
+                      )}
                     </td>
 
                     <td><b>{coupon.discount_percent}%</b></td>
@@ -576,6 +705,7 @@ export default function AdminCoupons() {
                 <thead>
                   <tr>
                     <th>Coupon</th>
+                    <th>Type</th>
                     <th>Booking reference</th>
                     <th>Customer phone</th>
                     <th>Package</th>
@@ -595,6 +725,9 @@ export default function AdminCoupons() {
                     return (
                       <tr key={item.id}>
                         <td><b>{coupon?.code || item.coupon_id}</b></td>
+                        <td>
+                          {coupon?.is_private ? 'Private' : 'Public'}
+                        </td>
                         <td className="mono">{item.booking_reference}</td>
                         <td>{item.customer_phone}</td>
                         <td>{item.package_id}</td>
